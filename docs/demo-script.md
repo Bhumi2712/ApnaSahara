@@ -10,7 +10,7 @@ Explain that ApnaSahara explores a simpler voice-first interface for older adult
 
 ## 0:20–0:55 — Contact safety and call flow
 
-Use the seeded `Papa (Demo)` contact or a non-sensitive contact configured in the browser directory. Say “Papa ko call karo.” Show the exact contact and confirmation. Confirm to open the in-app demo call screen; no call is placed because the demo number is blank. If showing a real dialer handoff, use only a number you entered yourself, confirm the recipient, and stop before placing an unsafe call.
+Use the seeded `Papa (Demo)` contact or a non-sensitive contact configured in the browser directory. Say “पापा को कॉल लगाओ.” Show the exact contact and confirmation. Confirm to open the in-app demo call screen; no call is placed because the demo number is blank. If showing a real dialer handoff, use only a number you entered yourself; ApnaSahara displays that number before confirmation and then presents a `tel:` link. Do not claim the call connected.
 
 ## 0:55–1:25 — Reminder
 
@@ -18,7 +18,7 @@ Say “Subah 10 baje dawa ka reminder laga do.” Confirm the parsed date/time, 
 
 ## 1:25–1:45 — WhatsApp handoff
 
-Say “Papa ko WhatsApp par hello bhejo.” The demo contact has no phone, so show the preview and confirm it; then show the local demo conversation marked “Not sent.” Optionally configure a test international number to show a WhatsApp prefill, but stop before the user presses Send. ApnaSahara never sends WhatsApp messages automatically.
+Say “भाई को व्हाट्सएप पर हेलो बोलो.” The preview should read “Hi bhai!”; edit it if needed, then confirm. The demo contact has no phone, so show the local conversation marked “Not sent.” Optionally configure a number you control with its country code to show the WhatsApp prefill; stop before the user presses Send. ApnaSahara never sends WhatsApp messages automatically. `Mama (Demo)` and `Mumma (Demo)` are separate contacts.
 
 ## 1:45–2:00 — SOS boundary and close
 

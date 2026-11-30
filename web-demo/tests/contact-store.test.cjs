@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createContactDirectory } = require('../contact-store.js');
+const matcher = require('../contact-matcher.js');
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -18,8 +19,14 @@ test('seeds local demo contacts without replacing existing user contacts', () =>
   assert.deepEqual(contacts['user-1'], original);
   assert.equal(contacts['demo-papa'].aliases.includes('पापा'), true);
   assert.equal(contacts['demo-mama'].aliases.includes('मामा'), true);
+  assert.equal(contacts['demo-mumma'].aliases.includes('Mummy'), true);
   assert.equal(contacts['demo-bhai'].aliases.includes('भाई'), true);
+  assert.equal(contacts['demo-bhai'].aliases.includes('Bhaiya'), true);
   assert.equal(contacts['demo-emergency'].isEmergency, true);
+  const matchable = Object.values(contacts).map(contact => ({ ...contact, names: [contact.name, ...(contact.aliases || [])] }));
+  assert.equal(matcher.resolve('भैया', matchable).contact.id, 'demo-bhai');
+  assert.equal(matcher.resolve('मम्मी', matchable).contact.id, 'demo-mumma');
+  assert.equal(matcher.resolve('मामा', matchable).contact.id, 'demo-mama');
 });
 
 test('persists contact add, edit and delete without re-seeding deleted demos', () => {
@@ -39,4 +46,16 @@ test('persists contact add, edit and delete without re-seeding deleted demos', (
   assert.equal(afterEdit['custom-1'].name, 'Asha Devi');
   assert.equal(afterEdit['custom-1'].phone, '919876543210');
   assert.equal(afterEdit['demo-bhai'], undefined);
+});
+
+test('adds the new Mumma demo once to older directories without restoring deleted contacts', () => {
+  const papa = { id: 'demo-papa', name: 'My edited Papa', phone: '919111111111', isDemo: true };
+  const storage = memoryStorage({
+    apna_sahara_web_contacts: JSON.stringify({ 'demo-papa': papa, 'demo-mama': { id: 'demo-mama', name: 'Mama (Demo)', phone: '' } }),
+    apna_sahara_web_demo_contacts_seeded: 'true'
+  });
+  const contacts = createContactDirectory(storage).load();
+  assert.deepEqual(contacts['demo-papa'], papa);
+  assert.equal(contacts['demo-mumma'].name, 'Mumma (Demo)');
+  assert.equal(contacts['demo-bhai'], undefined);
 });

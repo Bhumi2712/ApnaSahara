@@ -39,10 +39,10 @@ The quickest local preview is to serve the static directory:
 
 ```powershell
 cd web-demo
-python -m http.server 3000
+node serve.cjs
 ```
 
-Open `http://localhost:3000`. The contact panel starts with four explicitly marked demo contacts; you can edit or delete them and add your own local entries. A configured call number opens the phone dialer. WhatsApp handoff requires a number entered with its `+` country code, a confirmation, and a manual press of Send; without that number, the app stores an in-browser demo preview only. The reminder form uses the browser's date/time picker; voice reminders ask when AM/PM or the reminder title is unclear. Grant notification permission in the reminder panel to receive notices while the page is running. Browser speech recognition and notifications depend on support, permission, and a secure context; common browsers treat `localhost` as secure.
+Open `http://localhost:3000`; stop the server with Ctrl+C. This uses Node's built-in HTTP server and adds no package dependency. The contact panel starts with five explicitly marked demo contacts, including separate `Mama (Demo)` and `Mumma (Demo)` records; you can edit or delete them and add your own local entries. Hindi, Hinglish, and English text commands are parsed locally. Browser speech recognition uses the selected Hindi or English locale (saved for later visits); browser engines may not recognize mixed-language speech reliably in one utterance. The assistant reply voice follows the detected command language where speech synthesis supports it. A configured call number is shown before confirmation, then a `tel:` link opens the phone dialer; no call is claimed or placed by ApnaSahara itself. WhatsApp handoff requires a user-entered number with its `+` country code, confirmation, an editable message preview, and a user click to open the `wa.me` link. You must press Send in WhatsApp. Without a number, only an in-browser demo preview is stored. Reminder voice commands ask for missing title/date/time details; manual reminders use the browser date/time picker. Grant notification permission to receive notices while the page is running.
 
 Browser reminders and notifications cannot run after the browser/page is closed or suspended. They are not Android alarms or a background push service. Legacy browser reminders that stored only a time are retained and shown for date/time review instead of guessing a schedule.
 
@@ -122,6 +122,7 @@ node --check web-demo/contact-matcher.js
 node --check web-demo/contact-store.js
 node --check web-demo/confirmation.js
 node --check web-demo/reminder-store.js
+node --check web-demo/serve.cjs
 node --test web-demo/tests/*.test.cjs
 
 cd backend

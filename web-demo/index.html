@@ -11,6 +11,7 @@
 </head>
 <body>
   <div class="app-container">
+    <div class="phone-statusbar"><time id="phoneClock" aria-label="Current local time"></time><span class="statusbar-mark" aria-hidden="true">●</span></div>
     <!-- Classy Navy Header -->
     <header class="header">
       <div class="header-titles">
@@ -94,6 +95,7 @@
       <section class="demo-panel" id="conversationSection">
         <div class="panel-heading"><h2>WhatsApp demo previews</h2><span class="demo-tag">In this browser only</span></div>
         <div id="conversationList" class="conversation-list"></div>
+        <p id="whatsappFallbackNote" class="browser-limit-note hidden">If WhatsApp cannot open in its app, use the browser or install WhatsApp. ApnaSahara does not send the message.</p>
       </section>
 
       <!-- Chat Conversation View -->
@@ -108,6 +110,9 @@
         <div class="confirm-content">
           <div class="confirm-badge">⚠️ Voice Confirmation Required / पुष्टि करें</div>
           <p class="confirm-prompt" id="confirmPrompt">Kya aap yeh kaam karna chahte hain?</p>
+          <label class="message-editor hidden" id="whatsappMessageEditor" for="whatsappMessagePreview">Edit message preview
+            <textarea id="whatsappMessagePreview" rows="3" maxlength="1000" aria-label="WhatsApp message preview"></textarea>
+          </label>
           <div class="confirm-buttons">
             <button class="btn btn-confirm" id="btnConfirmYes">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>

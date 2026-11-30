@@ -921,3 +921,140 @@ body {
     width: 100%;
   }
 }
+
+/* Phone-first assistant shell */
+html, body { width: 100%; height: 100%; }
+body {
+  padding: 0;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background: #E2E8F0;
+  display: flex;
+  justify-content: center;
+}
+.app-container {
+  width: 100%;
+  max-width: 540px;
+  height: 100dvh;
+  min-height: 0;
+  gap: 0;
+  background: #F8FAFC;
+  box-shadow: 0 0 32px rgba(15, 23, 42, 0.16);
+  overflow: hidden;
+}
+.phone-statusbar {
+  flex: 0 0 26px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 16px 0;
+  background: var(--navy-dark);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+}
+.statusbar-mark { color: #93C5FD; font-size: 10px; }
+.header {
+  flex: 0 0 auto;
+  position: relative;
+  border-radius: 0 0 18px 18px;
+  padding: 12px 16px;
+  gap: 10px;
+}
+.app-title { font-size: 21px; }
+.app-tagline { font-size: 12px; }
+.header-actions { gap: 8px; }
+.header-actions .language-picker { min-width: 104px; }
+.header-actions .language-picker select { min-height: 42px; }
+.btn-contacts-toggle { min-height: 42px; padding: 8px 10px; font-size: 13px; }
+.main-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+.main-content > section { min-width: 0; }
+.greeting-banner { order: 0; padding: 12px 14px; border-radius: 15px; }
+.greeting-title { font-size: 19px; }
+.greeting-sub { font-size: 13px; }
+#chatSection {
+  order: 1;
+  height: auto;
+  min-height: 140px;
+  max-height: 36dvh;
+  flex: 1 1 190px;
+  padding: 12px;
+  border-radius: 16px;
+  scroll-behavior: smooth;
+}
+.chat-bubble { max-width: 92%; font-size: 16px; padding: 10px 13px; }
+#confirmCard { order: 2; padding: 14px; border-width: 2px; }
+#conversationSection { order: 3; }
+.voice-section {
+  order: 4;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  width: 100%;
+  padding: 10px;
+  margin-top: auto;
+  border: 1px solid #CBD5E1;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.12);
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-areas: "mic status" "mic input" "stop stop" "note note";
+  align-items: center;
+  gap: 7px 10px;
+}
+.mic-wrapper { grid-area: mic; display: flex; justify-content: center; }
+.mic-button { width: 68px; height: 68px; border-width: 3px; }
+.mic-icon { width: 28px; height: 28px; }
+.mic-label { font-size: 9px; letter-spacing: 0; }
+.status-pill { grid-area: status; width: 100%; min-height: 38px; padding: 6px 10px; font-size: 14px; border-radius: 12px; }
+.text-input-form { grid-area: input; gap: 6px; }
+.text-input { min-width: 0; min-height: 44px; padding: 9px 11px; font-size: 15px; }
+.btn-submit { min-height: 44px; padding: 8px 12px; font-size: 14px; }
+.voice-stop-button { grid-area: stop; min-height: 38px; padding: 5px 12px; }
+.demo-capability-note { grid-area: note; max-width: none; font-size: 11px; line-height: 1.3; }
+.mic-button.speaking { background: #1D4ED8; color: white; animation: pulse-speaking 1.6s infinite ease-in-out; }
+.status-pill.speaking { background: #DBEAFE; color: #1E3A8A; border-color: #93C5FD; }
+@keyframes pulse-speaking { 0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, .12); } 50% { box-shadow: 0 0 0 9px rgba(37, 99, 235, .14); } }
+#quickActionPanel { order: 5; }
+.quick-actions-section { order: 6; }
+#remindersSection, .reminders-section { order: 7; }
+.actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.action-card { min-width: 0; padding: 12px 10px; min-height: 84px; gap: 8px; border-radius: 14px; }
+.card-icon-container { padding: 5px; }
+.card-label { font-size: 15px; }
+.card-title-hi { font-size: 13px; }
+.card-desc { font-size: 11px; }
+.reminders-section, .contacts-card, .demo-panel { padding: 14px; border-radius: 16px; }
+.alarm-summary { gap: 9px; padding: 12px; }
+.alarm-summary h2 { font-size: 17px; }
+.manual-form { gap: 8px; }
+.reminders-header-actions { flex-wrap: wrap; }
+.confirm-buttons { gap: 8px; }
+.confirm-buttons .btn { min-height: 46px; font-size: 15px; }
+.message-editor { display: grid; gap: 7px; margin: 10px 0; font-weight: 700; color: var(--text-dark); }
+.message-editor textarea { width: 100%; min-height: 76px; padding: 10px; border: 2px solid var(--border-color); border-radius: 12px; font: inherit; resize: vertical; }
+.message-editor textarea:focus { border-color: var(--border-focus); }
+body, .app-container, .main-content { max-width: 100vw; }
+@media (max-width: 360px) {
+  .header { padding: 10px 12px; }
+  .app-title { font-size: 19px; }
+  .header-actions { align-items: stretch; }
+  .btn-contacts-toggle { padding-inline: 8px; font-size: 12px; }
+  .main-content { padding: 9px; }
+  .voice-section { grid-template-columns: 62px minmax(0, 1fr); padding: 8px; }
+  .mic-button { width: 58px; height: 58px; }
+  .actions-grid { gap: 6px; }
+  .action-card { padding: 9px 7px; }
+}

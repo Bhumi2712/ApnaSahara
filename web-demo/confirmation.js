@@ -11,7 +11,7 @@
     'नहीं', 'नही', 'ना', 'मत करो', 'रहने दो'
   ]);
   const cancellation = new Set([
-    'cancel', 'cancel it', 'cancel karo', 'cancel kar do', 'stop', 'ruko', 'chhodo', 'chodo', 'रद्द', 'रद्द करो', 'रुको', 'छोड़ो'
+    'cancel', 'cancel it', 'cancel karo', 'cancel kar do', 'stop', 'ruko', 'ruk jao', 'chhodo', 'chodo', 'रद्द', 'रद्द करो', 'कैंसिल', 'कैंसल', 'रुक जा', 'रुक जाओ', 'रुको', 'बंद करो', 'छोड़ो'
   ]);
 
   function normalize(text) {
