@@ -19,10 +19,10 @@
 ## Current capabilities
 
 - **Android:** Kotlin, Jetpack Compose, MVVM-style ViewModels, Room, DataStore, Android `SpeechRecognizer`/TextToSpeech, contact matching, call handoff, WhatsApp Click-to-Chat handoff, reminders/alarms, and SOS flow.
-- **Browser demo:** static HTML/CSS/JavaScript with browser speech APIs where supported, manually maintained demo contacts, explicit action confirmation, `wa.me` handoff requiring the user to press Send, local browser reminders, and a clearly simulated SOS. It does not read the phone's contacts or send real SOS alerts.
+- **Browser demo:** static HTML/CSS/JavaScript with browser speech APIs where supported, a persistent local demo contact directory, confirmed call/WhatsApp handoffs, a local conversation preview when a contact has no configured number, and persistent browser reminders. SOS shows instructions and user-configured emergency dialer links; it does not send an alert or location.
 - **Backend:** FastAPI routes for voice processing, registration/login, family records, reminders, and emergency alerts. Firebase Admin is optional; without it, the service uses process-local in-memory data. The optional language-model client currently expects an OpenAI-compatible Chat Completions API format; Gemini's native API is not implemented.
 
-The Android app's core reminders are local. WhatsApp messages are never sent automatically. The web demo's contacts are not the device address book. Android language choices request speech/TTS locales; command understanding is strongest in Hindi, Hinglish, and English, and is not a claim of complete support for every listed locale.
+The Android app's core reminders are local. WhatsApp messages are never sent automatically. The web demo's contacts are not the device address book, and its contacts, conversation previews, and reminders stay in that browser's local storage. Android language choices request speech/TTS locales; command understanding is strongest in Hindi, Hinglish, and English, and is not a claim of complete support for every listed locale.
 
 ## Technology stack
 
@@ -42,7 +42,9 @@ cd web-demo
 python -m http.server 3000
 ```
 
-Open `http://localhost:3000`. Browser speech recognition and notifications depend on browser support, permissions, and usually a secure context; `localhost` is treated as secure by common browsers. You can also open `web-demo/index.html` directly, but browser API support may vary.
+Open `http://localhost:3000`. The contact panel starts with four explicitly marked demo contacts; you can edit or delete them and add your own local entries. A configured call number opens the phone dialer. WhatsApp handoff requires a number entered with its `+` country code, a confirmation, and a manual press of Send; without that number, the app stores an in-browser demo preview only. The reminder form uses the browser's date/time picker; voice reminders ask when AM/PM or the reminder title is unclear. Grant notification permission in the reminder panel to receive notices while the page is running. Browser speech recognition and notifications depend on support, permission, and a secure context; common browsers treat `localhost` as secure.
+
+Browser reminders and notifications cannot run after the browser/page is closed or suspended. They are not Android alarms or a background push service. Legacy browser reminders that stored only a time are retained and shown for date/time review instead of guessing a schedule.
 
 ## Run backend and web demo with Docker
 
@@ -115,8 +117,11 @@ Interactive OpenAPI docs are available at `/docs` while the backend runs. See [d
 
 ```powershell
 node --check web-demo/app.js
+node --check web-demo/assistant-core.js
 node --check web-demo/contact-matcher.js
+node --check web-demo/contact-store.js
 node --check web-demo/confirmation.js
+node --check web-demo/reminder-store.js
 node --test web-demo/tests/*.test.cjs
 
 cd backend
@@ -132,7 +137,7 @@ Android build/tests require the Android SDK. Backend tests require the project P
 ## Demo and screenshots
 
 - Demo flow: [docs/demo-script.md](docs/demo-script.md). Confirm each Android capability on the actual device before presenting it.
-- Screenshots/video: **Not yet added.** Add real captures here after recording; do not present the browser SOS simulation as a delivered alert.
+- Screenshots/video: **Not yet added.** Add real captures after recording; do not present the browser SOS instructions as a delivered alert.
 
 ## Known limitations and deployment
 
@@ -141,7 +146,7 @@ Android build/tests require the Android SDK. Backend tests require the project P
 - Backend memory fallback is ephemeral. Firebase configuration is optional for startup, not optional for persistent cloud data or real FCM delivery.
 - SOS backend accepts contact strings as notification tokens; the Android client currently supplies saved phone numbers. A real push deployment needs device-token registration and mapping. SMS delivery depends on Android permissions/carrier/device and must be confirmed on a device.
 - Backend JWT is not a substitute for route authorization; several data routes currently accept caller-supplied user IDs without ownership checks.
-- The browser demo is a prototype, with local reminders dependent on browser execution/notification permissions and manually entered contacts.
+- The browser demo is a prototype. Reminders require the page to be running; notification permission controls system notifications, while in-page status also updates. Demo contact numbers are blank unless the user configures them.
 - Android runtime behavior, Android-specific tests, and device permissions need device/emulator validation.
 - Repository has no `LICENSE` file despite previous README text; add one only after the project owner confirms licensing.
 

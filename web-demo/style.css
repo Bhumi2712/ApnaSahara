@@ -154,6 +154,10 @@ body {
 }
 
 /* Contacts Directory Card */
+.hidden {
+  display: none !important;
+}
+
 .contacts-card {
   background: var(--card-white);
   border: 2px solid var(--navy-primary);
@@ -210,6 +214,58 @@ body {
   overflow-wrap: anywhere;
 }
 
+.contact-actions, .reminder-actions, .form-actions, .panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.panel-heading {
+  justify-content: space-between;
+}
+
+.demo-panel {
+  background: var(--card-white);
+  border: 2px solid var(--border-color);
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: var(--shadow-card);
+}
+
+.panel-close, .btn-secondary-sm {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: white;
+  color: var(--navy-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.demo-tag {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.conversation-list {
+  display: grid;
+  gap: 10px;
+}
+
+.conversation-preview {
+  padding: 12px;
+  border-radius: 12px;
+  background: #EFF6FF;
+  overflow-wrap: anywhere;
+}
+
+.conversation-preview p { margin: 6px 0; font-size: 17px; }
+.conversation-preview small { color: var(--text-muted); }
+
 .contact-row {
   display: flex;
   justify-content: space-between;
@@ -251,6 +307,19 @@ body {
   font-weight: 600;
 }
 
+.add-contact-form .emergency-contact-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.add-contact-form .emergency-contact-option input {
+  flex: 0 0 auto;
+  width: 20px;
+  min-height: 20px;
+}
+
 .btn-primary-sm {
   background: var(--navy-primary);
   color: white;
@@ -262,6 +331,53 @@ body {
   cursor: pointer;
   min-height: 44px;
 }
+
+.manual-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.manual-form label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 220px;
+  font-weight: 700;
+}
+
+.manual-form input, .manual-form select {
+  width: 100%;
+  min-height: 50px;
+  padding: 10px 12px;
+  border: 2px solid var(--border-color);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.feedback-message, .browser-limit-note {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.feedback-message.error { color: var(--emergency-red); font-weight: 700; }
+
+.alarm-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  background: #FEF3C7;
+  border-left: 5px solid var(--amber-gold);
+}
+
+.alarm-summary h2 { margin: 0 0 4px; font-size: 20px; }
+.alarm-icon { color: var(--amber-gold); font-size: 38px; }
+.reminder-countdown { margin-top: 4px; font-weight: 800; color: #78350F; }
+.alarm-notification { padding: 14px; border-radius: 12px; background: #DCFCE7; color: #14532D; font-weight: 800; }
 
 /* Chat Section */
 .chat-section {
@@ -498,6 +614,12 @@ body {
   background: #F1F5F9;
   color: var(--navy-dark);
   border-color: #CBD5E1;
+}
+
+.status-pill.awaiting-confirmation {
+  background: #FFF7ED;
+  color: #9A3412;
+  border-color: #FDBA74;
 }
 
 /* Text Input Fallback */
@@ -743,6 +865,11 @@ body {
   color: #92400E;
 }
 
+.reminder-actions { justify-content: flex-end; }
+
+.status-pill.success { background: #DCFCE7; color: #14532D; }
+.status-pill.error { background: #FEE2E2; color: #991B1B; }
+
 .btn-delete-reminder {
   background: none;
   border: none;
@@ -774,6 +901,9 @@ body {
   .add-contact-form {
     flex-direction: column;
   }
+  .alarm-summary { align-items: flex-start; flex-wrap: wrap; }
+  .reminder-item { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .reminder-actions { justify-content: flex-start; }
   .header {
     align-items: flex-start;
     flex-direction: column;

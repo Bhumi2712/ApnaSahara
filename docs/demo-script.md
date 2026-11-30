@@ -10,18 +10,18 @@ Explain that ApnaSahara explores a simpler voice-first interface for older adult
 
 ## 0:20–0:55 — Contact safety and call flow
 
-Use a test contact configured in the Android app or the browser demo's manual contact list. Ask to call that person. Show the selected contact and confirmation prompt. Say “No” once to demonstrate cancellation, then repeat and explicitly confirm if the test device is safe to call. Stop after observing the actual dialer/call handoff. Do not claim the call connected unless it did.
+Use the seeded `Papa (Demo)` contact or a non-sensitive contact configured in the browser directory. Say “Papa ko call karo.” Show the exact contact and confirmation. Confirm to open the in-app demo call screen; no call is placed because the demo number is blank. If showing a real dialer handoff, use only a number you entered yourself, confirm the recipient, and stop before placing an unsafe call.
 
 ## 0:55–1:25 — Reminder
 
-Create a reminder with a future date and time, confirm it, and show it in the reminder list. On Android, describe the local Room/AlarmManager implementation; verify notification and ringing behavior separately on the recording device. In the web demo, describe the reminder as browser-local and dependent on the page/browser notification permission.
+Say “Subah 10 baje dawa ka reminder laga do.” Confirm the parsed date/time, save it, then show the active reminder and next-alarm countdown. Show the date/time form and completed section. In the web demo, describe reminders as browser-local; the page must remain open for due processing and notifications.
 
 ## 1:25–1:45 — WhatsApp handoff
 
-Propose a message to the same test contact, read back the recipient/message, and explicitly confirm opening WhatsApp. Show the prefilled chat and stop before pressing Send. ApnaSahara does not send WhatsApp messages automatically.
+Say “Papa ko WhatsApp par hello bhejo.” The demo contact has no phone, so show the preview and confirm it; then show the local demo conversation marked “Not sent.” Optionally configure a test international number to show a WhatsApp prefill, but stop before the user presses Send. ApnaSahara never sends WhatsApp messages automatically.
 
 ## 1:45–2:00 — SOS boundary and close
 
-For the web demo, show the explicit SOS simulation message: no real alert, SMS, or location was sent. For Android, demonstrate only on a test setup after checking saved test contacts and SMS/location permissions; explain that delivery depends on granted permissions, network/carrier, and configured services. The backend push flow expects registered FCM device tokens; the current Android request supplies saved phone numbers, so do not claim family push delivery from this integration.
+For the web demo, open MADAD! SOS, read the explicit notice, and show configured emergency call links if any. No alert or location is sent. For Android, demonstrate only on a test setup after checking saved test contacts and SMS/location permissions; explain that delivery depends on granted permissions, network/carrier, and configured services. The backend push flow expects registered FCM device tokens; the current Android request supplies saved phone numbers, so do not claim family push delivery from this integration.
 
 Close with the project stack: Kotlin/Jetpack Compose Android app, FastAPI Python backend prototype, and static HTML/CSS/JavaScript web demo. No public deployment URL is currently verified.
