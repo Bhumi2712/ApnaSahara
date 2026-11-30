@@ -1,0 +1,91 @@
+name: Android Debug APK
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'android/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK Platform 34 and Build Tools 34.0.0
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Configure Firebase and build debug APK
+        env:
+          ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        working-directory: android
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          config_file="app/google-services.json"
+          cleanup_google_services_config() {
+            rm -f -- "$config_file"
+          }
+          trap cleanup_google_services_config EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          if [[ -z "${ANDROID_GOOGLE_SERVICES_JSON_BASE64:-}" ]]; then
+            echo "::error title=Firebase configuration secret missing::Set the repository Actions secret ANDROID_GOOGLE_SERVICES_JSON_BASE64 to the Base64-encoded genuine Firebase config for the debug app."
+            exit 1
+          fi
+
+          umask 077
+          if ! printf '%s' "$ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$config_file" 2>/dev/null; then
+            echo "::error title=Firebase configuration secret invalid::ANDROID_GOOGLE_SERVICES_JSON_BASE64 could not be decoded."
+            exit 1
+          fi
+
+          if ! jq -e '
+            type == "object"
+            and (.project_info | type == "object")
+            and (.project_info.project_id | type == "string" and length > 0)
+            and (.project_info.project_number | type == "string" and length > 0)
+            and (.client | type == "array")
+          ' "$config_file" > /dev/null 2>&1; then
+            echo "::error title=Firebase configuration invalid::The decoded JSON is missing required Firebase project fields or has an invalid client structure."
+            exit 1
+          fi
+
+          if ! jq -e '
+            any(.client[]?;
+              .client_info.android_client_info.package_name == "com.apnasahara.app.debug"
+              and (.client_info.mobilesdk_app_id | type == "string" and length > 0)
+              and any(.api_key[]?; .current_key | type == "string" and length > 0)
+            )
+          ' "$config_file" > /dev/null 2>&1; then
+            echo "::error title=Firebase debug app missing or invalid::The Firebase configuration has no complete client matching com.apnasahara.app.debug."
+            exit 1
+          fi
+
+          bash ./gradlew --no-daemon assembleDebug
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ApnaSahara-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
