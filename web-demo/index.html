@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ApnaSahara (अपना सहारा) — Voice Assistant Companion</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Classy Navy Header -->
+    <header class="header">
+      <div class="header-titles">
+        <h1 class="app-title">अपना सहारा <span class="en-tag">ApnaSahara</span></h1>
+        <p class="app-tagline">आपका भरोसेमंद आवाज़ साथी • Senior Voice Companion</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn-contacts-toggle" id="btnToggleContacts" aria-label="Open Contacts Directory">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Contacts / संपर्क (<span id="contactCount">0</span>)</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Layout -->
+    <main class="main-content">
+
+      <!-- Friendly Hindi/Hinglish Greeting Banner -->
+      <section class="greeting-banner">
+        <div class="greeting-text">
+          <h2 class="greeting-title">नमस्ते! मैं आपका अपना सहारा हूँ 🙏</h2>
+          <p class="greeting-sub">माइक दबाकर अपनी बात बोलिए या नीचे दिए बटन चुनें</p>
+        </div>
+      </section>
+
+      <!-- Persistent Contacts Directory Modal -->
+      <section class="contacts-card hidden" id="contactsCard">
+        <div class="contacts-header">
+          <h3 class="card-heading">📇 Saved Contacts Directory</h3>
+          <button class="btn-close-contacts" id="btnCloseContacts" aria-label="Close Contacts">
+            <span>✕ Close</span>
+          </button>
+        </div>
+        <p class="card-desc">Call & WhatsApp commands use numbers saved in this directory:</p>
+
+        <div class="contacts-list" id="contactsList">
+          <!-- Rendered dynamically -->
+        </div>
+
+        <form class="add-contact-form" id="addContactForm">
+          <input type="text" id="inputContactName" placeholder="Name (e.g. Mama / मामा)" required />
+          <input type="tel" id="inputContactPhone" placeholder="Phone (e.g. 9876543210)" required />
+          <button type="submit" class="btn btn-primary-sm">+ Save Contact</button>
+        </form>
+      </section>
+
+      <!-- Chat Conversation View -->
+      <section class="chat-section" id="chatSection">
+        <div class="chat-history" id="chatHistory">
+          <!-- Chat messages rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- Confirmation Overlay Card (Awaiting Voice / Button Confirmation) -->
+      <section class="confirm-card hidden" id="confirmCard">
+        <div class="confirm-content">
+          <div class="confirm-badge">⚠️ Voice Confirmation Required / पुष्टि करें</div>
+          <p class="confirm-prompt" id="confirmPrompt">Kya aap yeh kaam karna chahte hain?</p>
+          <div class="confirm-buttons">
+            <button class="btn btn-confirm" id="btnConfirmYes">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>Haan (Yes)</span>
+            </button>
+            <button class="btn btn-deny" id="btnConfirmNo">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/></svg>
+              <span>Nahi (No)</span>
+            </button>
+            <button class="btn btn-cancel" id="btnConfirmCancel">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+              <span>Cancel / रद्द करें</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Central Large Microphone Section -->
+      <section class="voice-section">
+        <div class="mic-wrapper">
+          <button class="mic-button idle" id="micButton" aria-label="Boliye - Microphone button">
+            <svg class="mic-icon" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+              <line x1="8" y1="22" x2="16" y2="22"/>
+            </svg>
+            <span class="mic-label">Boliye / बोलिए</span>
+          </button>
+        </div>
+
+        <!-- Status Indicator Pill -->
+        <div class="status-pill idle" id="statusPill">
+          <span class="status-text" id="statusText">Mujhse Bolein... / Tap Mic</span>
+        </div>
+
+        <!-- Text Input Fallback Form -->
+        <form class="text-input-form" id="textInputForm">
+          <input
+            type="text"
+            class="text-input"
+            id="textInput"
+            placeholder="Type command (e.g. मामा को हेलो भेजो)..."
+            autocomplete="off"
+            aria-label="Text Command Input"
+          />
+          <button type="submit" class="btn btn-submit" id="btnSubmit">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            <span>Bolein / Submit</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- 4 Main Action Cards Grid -->
+      <section class="quick-actions-section">
+        <h2 class="section-title">मुख्य सहायता / Main Actions</h2>
+        <div class="actions-grid">
+          <!-- Card 1: Call -->
+          <button class="action-card card-call" id="btnQuickCall">
+            <div class="card-icon-container">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+            </div>
+            <div class="card-text">
+              <span class="card-label">Call Karein</span>
+              <span class="card-title-hi">कॉल करें</span>
+              <span class="card-desc">Phone dialer link with saved contact number</span>
+            </div>
+          </button>
+
+          <!-- Card 2: WhatsApp -->
+          <button class="action-card card-msg" id="btnQuickMsg">
+            <div class="card-icon-container">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+            </div>
+            <div class="card-text">
+              <span class="card-label">WhatsApp</span>
+              <span class="card-title-hi">व्हाट्सएप संदेश</span>
+              <span class="card-desc">Pre-fills recipient &amp; text in WhatsApp chat</span>
+            </div>
+          </button>
+
+          <!-- Card 3: Reminder -->
+          <button class="action-card card-reminder" id="btnQuickReminder">
+            <div class="card-icon-container">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </div>
+            <div class="card-text">
+              <span class="card-label">Yaad Dilaayein</span>
+              <span class="card-title-hi">याद दिलाएँ</span>
+              <span class="card-desc">Set medicine or daily routine reminder</span>
+            </div>
+          </button>
+
+          <!-- Card 4: SOS -->
+          <button class="action-card card-sos" id="btnQuickSos">
+            <div class="card-icon-container">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            </div>
+            <div class="card-text">
+              <span class="card-label">MADAD! SOS</span>
+              <span class="card-title-hi">आपातकालीन मदद</span>
+              <span class="card-desc">Get live GPS &amp; call emergency contacts or 112</span>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Active Reminders Display List -->
+      <section class="reminders-section">
+        <div class="reminders-header">
+          <h2 class="section-title">Aapke Reminders</h2>
+          <div class="reminders-header-actions">
+            <button class="btn-notif-perm" id="btnNotifPerm">
+              🔔 Enable Notifications
+            </button>
+            <button class="btn-clear-reminders" id="btnClearReminders">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              <span>Clear All</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="reminders-list" id="remindersList">
+          <!-- Active reminders rendered here -->
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

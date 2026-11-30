@@ -1,0 +1,72 @@
+{
+  "_comment": "This is a TEMPLATE showing the required Firebase configuration structure.",
+  "_instructions": "Do NOT use this file directly. Download your actual google-services.json from the Firebase Console and place it in android/app/. Download your service account JSON from Firebase Console > Project Settings > Service accounts and place it in backend/firebase/.",
+
+  "google-services.json (android/app/)": {
+    "project_info": {
+      "project_number": "YOUR_PROJECT_NUMBER",
+      "project_id": "your-firebase-project-id",
+      "storage_bucket": "your-firebase-project-id.appspot.com"
+    },
+    "client": [
+      {
+        "client_info": {
+          "mobilesdk_app_id": "1:YOUR_PROJECT_NUMBER:android:YOUR_APP_HASH",
+          "android_client_info": {
+            "package_name": "com.apnasahara.app"
+          }
+        },
+        "oauth_client": [],
+        "api_key": [
+          {
+            "current_key": "YOUR_ANDROID_API_KEY"
+          }
+        ],
+        "services": {
+          "appinvite_service": {
+            "other_platform_oauth_client": []
+          }
+        }
+      }
+    ],
+    "configuration_version": "1"
+  },
+
+  "service-account.json (backend/firebase/)": {
+    "type": "service_account",
+    "project_id": "your-firebase-project-id",
+    "private_key_id": "YOUR_PRIVATE_KEY_ID",
+    "private_key": "-----BEGIN RSA PRIVATE KEY-----\nYOUR_PRIVATE_KEY_HERE\n-----END RSA PRIVATE KEY-----\n",
+    "client_email": "firebase-adminsdk-xxxxx@your-firebase-project-id.iam.gserviceaccount.com",
+    "client_id": "YOUR_CLIENT_ID",
+    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+    "token_uri": "https://oauth2.googleapis.com/token",
+    "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+    "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-xxxxx%40your-firebase-project-id.iam.gserviceaccount.com"
+  },
+
+  "firestore_security_rules": {
+    "_comment": "Apply these rules in Firebase Console > Firestore > Rules",
+    "rules_version": "2",
+    "service": "cloud.firestore",
+    "match": {
+      "/databases/{database}/documents": {
+        "/users/{userId}": {
+          "allow_read_write": "if request.auth != null && request.auth.uid == userId"
+        },
+        "/emergencies/{alertId}": {
+          "allow_read": "if request.auth != null",
+          "allow_create": "if request.auth != null",
+          "allow_update": "if request.auth != null && (resource.data.userId == request.auth.uid || resource.data.familyMembers.hasAny([request.auth.uid]))"
+        },
+        "/families/{familyId}": {
+          "allow_read": "if request.auth != null && resource.data.members.hasAny([request.auth.uid])",
+          "allow_write": "if request.auth != null && resource.data.members.hasAny([request.auth.uid])"
+        },
+        "/reminders/{reminderId}": {
+          "allow_read_write": "if request.auth != null && resource.data.userId == request.auth.uid"
+        }
+      }
+    }
+  }
+}

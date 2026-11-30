@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ApnaSahara" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/saffron</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorSecondary">@color/teal</item>
+        <item name="colorOnSecondary">@color/white</item>
+        <item name="colorTertiary">@color/orange</item>
+        <item name="android:colorBackground">@color/cream</item>
+        <item name="colorSurface">@color/cream_surface</item>
+        <item name="colorError">@color/emergency_red</item>
+        <item name="android:statusBarColor">@color/saffron_dark</item>
+        <item name="android:navigationBarColor">@color/cream_surface</item>
+    </style>
+</resources>

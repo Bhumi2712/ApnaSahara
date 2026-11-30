@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="saffron">#FF6B35</color>
+    <color name="saffron_dark">#E64A19</color>
+    <color name="saffron_light">#FF9E6D</color>
+    <color name="orange">#FFA726</color>
+    <color name="teal">#00695C</color>
+    <color name="light_teal">#26A69A</color>
+    <color name="cream">#FFF8E1</color>
+    <color name="cream_surface">#FFFDF7</color>
+    <color name="emergency_red">#D32F2F</color>
+    <color name="emergency_red_dark">#9A0007</color>
+    <color name="success_green">#388E3C</color>
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+    <color name="dark_text">#212121</color>
+    <color name="light_text">#757575</color>
+    <color name="warm_outline">#E0C8A8</color>
+</resources>

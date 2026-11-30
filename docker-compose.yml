@@ -1,0 +1,20 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: apnasahara-backend
+    ports:
+      - "8000:8000"
+    restart: always
+
+  web-demo:
+    build:
+      context: ./web-demo
+      dockerfile: Dockerfile
+    container_name: apnasahara-web-demo
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: always
