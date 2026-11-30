@@ -5,6 +5,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 
 // ---------------------------------------------------------------------------
@@ -128,6 +129,12 @@ data class ReminderDto(
     @SerializedName("is_completed") val isCompleted: Boolean = false
 )
 
+data class ReminderListResponse(
+    @SerializedName("user_id") val userId: String,
+    @SerializedName("count") val count: Int,
+    @SerializedName("reminders") val reminders: List<ReminderDto> = emptyList()
+)
+
 data class ReminderSyncRequest(
     @SerializedName("user_id") val userId: String,
     @SerializedName("reminders") val reminders: List<ReminderDto> = emptyList()
@@ -167,11 +174,14 @@ interface ApiService {
     suspend fun processVoice(@Body request: VoiceProcessRequest): Response<VoiceProcessResponse>
 
     // Emergency
-    @POST("emergency/alert")
+    @POST("emergency/sos")
     suspend fun sendEmergencyAlert(@Body request: EmergencyAlertRequest): Response<EmergencyAlertResponse>
 
-    @POST("emergency/acknowledge")
-    suspend fun acknowledgeEmergency(@Body request: EmergencyAcknowledgeRequest): Response<ApiStatusResponse>
+    @PUT("emergency/acknowledge/{alertId}")
+    suspend fun acknowledgeEmergency(
+        @Path("alertId") alertId: String,
+        @Body request: EmergencyAcknowledgeRequest
+    ): Response<ApiStatusResponse>
 
     // Family
     @GET("family/dashboard/{userId}")
@@ -182,7 +192,7 @@ interface ApiService {
 
     // Reminders
     @GET("reminders/{userId}")
-    suspend fun getReminders(@Path("userId") userId: String): Response<List<ReminderDto>>
+    suspend fun getReminders(@Path("userId") userId: String): Response<ReminderListResponse>
 
     @POST("reminders/sync")
     suspend fun syncReminders(@Body request: ReminderSyncRequest): Response<ApiStatusResponse>

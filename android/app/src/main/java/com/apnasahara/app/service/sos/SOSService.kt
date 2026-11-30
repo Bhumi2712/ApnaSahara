@@ -76,7 +76,7 @@ class SOSService(
         val fullMessage = buildEmergencyText(senderPrefix + baseMessage, location)
 
         var alertId: String? = UUID.randomUUID().toString()
-        var apiSuccess = false
+        var apiNotifiedContacts = emptySet<String>()
 
         try {
             val response = apiService.sendEmergencyAlert(
@@ -91,10 +91,10 @@ class SOSService(
             )
             if (response.isSuccessful) {
                 alertId = response.body()?.alertId ?: alertId
-                apiSuccess = true
+                apiNotifiedContacts = response.body()?.contactsNotified.orEmpty().toSet()
             }
         } catch (_: Exception) {
-            apiSuccess = false
+            apiNotifiedContacts = emptySet()
         }
 
         val statuses = activeContacts.map { contact ->
@@ -102,8 +102,8 @@ class SOSService(
             ContactNotificationStatus(
                 contact = contact,
                 smsSent = smsSent,
-                apiNotified = apiSuccess,
-                errorMessage = if (!smsSent && !apiSuccess) {
+                apiNotified = contact.phoneNumber in apiNotifiedContacts,
+                errorMessage = if (!smsSent && contact.phoneNumber !in apiNotifiedContacts) {
                     "SMS permission missing or network unavailable"
                 } else {
                     null
@@ -111,12 +111,13 @@ class SOSService(
             )
         }
 
+        val deliveredCount = statuses.count { it.smsSent || it.apiNotified }
         NotificationService(context).showEmergencyNotification(
-            title = "Emergency SOS Sent",
-            message = if (activeContacts.isNotEmpty()) {
-                "Alert sent to ${activeContacts.size} emergency contact(s)."
-            } else {
-                "SOS active! Please add emergency contacts in SOS settings."
+            title = if (deliveredCount > 0) "Emergency SOS sent" else "Emergency SOS active",
+            message = when {
+                activeContacts.isEmpty() -> "No emergency contacts are saved. Add contacts in SOS settings."
+                deliveredCount > 0 -> "Delivery confirmed for $deliveredCount emergency contact(s)."
+                else -> "No contact delivery could be confirmed. Check SMS permission and network/Firebase setup."
             }
         )
 
@@ -124,7 +125,7 @@ class SOSService(
             startSOSForegroundService(alertId, fullMessage)
         }
 
-        val anyNotified = apiSuccess || statuses.any { it.smsSent }
+        val anyNotified = statuses.any { it.smsSent || it.apiNotified }
         SOSResult(
             success = anyNotified || activeContacts.isEmpty(),
             alertId = alertId,
@@ -132,8 +133,8 @@ class SOSService(
             contactStatuses = statuses,
             message = when {
                 activeContacts.isEmpty() -> "SOS active. Koi emergency contact save nahi hai."
-                anyNotified -> "Emergency SOS bhej diya gaya hai (${activeContacts.size} contacts)."
-                else -> "SOS active hai, lekin SMS aur internet dono uplabdh nahi hain."
+                anyNotified -> "Emergency SOS kuch contacts tak pahunch gaya hai ($deliveredCount confirmed)."
+                else -> "SOS active hai, lekin kisi contact tak pahunchne ki pushti nahi mili."
             }
         )
     }

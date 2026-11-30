@@ -1,275 +1,47 @@
-# ApnaSahara System Architecture
+# ApnaSahara architecture
 
-This document describes the end-to-end architecture of **ApnaSahara**, covering the mobile client, cloud backend, Firebase persistence/messaging layer, voice command pipeline, safety confirmation model, third-party integration tiers, emergency SOS workflow, database schemas, and security model.
+ApnaSahara is a repository containing three related prototypes: a native Android app, a FastAPI backend, and an independent static browser demo. They do not currently share all runtime state or features. In particular, the browser demo stores manual contacts/reminders locally, and the backend is not the browser demo's source of truth.
 
----
+## Android app
 
-## 1. System Overview
+- **Entry point:** `android/app/src/main/java/com/apnasahara/app/MainActivity.kt`; the application class creates notification channels.
+- **UI:** Kotlin and Jetpack Compose. Navigation, screens, reusable UI components, and theme are under `ui/`.
+- **State and domain:** screen ViewModels coordinate command processing, reminders, contacts, permissions, and UI state. Domain data classes are under `domain/model/`; this project does not currently contain the previously documented `domain/usecase` layer.
+- **Voice:** Android `SpeechRecognizer` and `TextToSpeech`; the selected recognizer locale and TTS locale are handled separately. Recognition/command understanding should be demonstrated only for supported device locales and tested commands.
+- **Actions:** contact resolution and number verification precede call/WhatsApp confirmation; WhatsApp opens a prefilled user-controlled handoff. Calls and SMS depend on Android runtime permissions/device support.
+- **Reminders:** Room stores local reminders; `ReminderScheduler`, receivers, and `ReminderRingingService` provide Android alarm/notification behavior, including boot rescheduling. Background delivery must be verified on target Android versions and device settings.
+- **SOS:** the SOS screen has a cancellable countdown. Voice-triggered SOS now requires explicit confirmation in the conversation flow. `SOSService` attempts backend and SMS delivery according to available permissions/configuration and reports confirmed delivery separately from an active SOS.
+- **Networking:** Retrofit/OkHttp uses `BuildConfig.API_BASE_URL`, configurable via `APNASAHARA_API_BASE_URL`; emulator default is `http://10.0.2.2:8000/api/`. Release request/response body logging is disabled.
+- **Local data:** Room/Preferences are device-local. Firebase Android dependencies are declared, but that alone does not establish a working Firebase auth/push integration.
 
-ApnaSahara follows a **three-tier hybrid architecture** designed to work reliably for elderly users even when internet connectivity is intermittent:
+## FastAPI backend
 
-1. **Android Client (Kotlin + Jetpack Compose)**: Runs on-device speech recognition (`SpeechRecognizer`), text-to-speech (`TextToSpeech`), offline intent classification, safety confirmation prompts, native Android intent execution, alarm scheduling, and Room local persistence.
-2. **FastAPI Backend (Python)**: Provides REST and WebSocket endpoints for advanced multilingual NLP/LLM fallback, JWT authentication, emergency alert coordination, reminder cloud synchronization, and Family Connect dashboard aggregation.
-3. **Firebase Cloud Platform**: Stores cloud user profiles, emergency alerts, family care circles, and synced reminders in Cloud Firestore, and dispatches real-time push alerts via Firebase Cloud Messaging (FCM).
+`backend/main.py` creates the FastAPI application, configures CORS from `CORS_ORIGINS`, registers routers, and provides `/health` and `/api/health`. Routes are under `backend/routers/`; configuration and adapters live under `backend/config/` and `backend/services/`.
 
-```
-+------------------------------------------------------------------------------+
-|                          ELDERLY USER DEVICE (Android)                       |
-|                                                                              |
-|  +-----------------------+    +----------------------+    +---------------+  |
-|  | Jetpack Compose UI    |--->| VoiceCommandProcessor|--->| SafetyPipeline|  |
-|  | (Home, SOS, Reminders)|    | (STT + Lang + Intent)|    | (Voice Confirm|  |
-|  +-----------------------+    +----------------------+    +---------------+  |
-|             |                            |                        |          |
-|             v                            v                        v          |
-|  +-----------------------+    +----------------------+    +---------------+  |
-|  | Room Database (Local) |    | Retrofit / OkHttp    |    | ActionExecutor|  |
-|  | - reminders           |    | - /api/voice/process |    | - CALL_PHONE  |  |
-|  | - emergency_contacts  |    | - /api/emergency/sos |    | - WhatsApp    |  |
-|  | - chat_messages       |    | - /api/reminders/sync|    | - App Launch  |  |
-|  +-----------------------+    +----------------------+    +---------------+  |
-+------------------------------------------|-----------------------------------+
-                                           | HTTPS / WSS
-                                           v
-+------------------------------------------------------------------------------+
-|                         FASTAPI BACKEND (Python 3.10+)                       |
-|                                                                              |
-|  +--------------+  +--------------+  +----------------+  +----------------+  |
-|  | Auth Router  |  | Voice Router |  | Emergency Rtr  |  | Family/Rem Rtr |  |
-|  | /api/auth/*  |  | /api/voice/* |  | /api/emergency |  | /api/family/*  |  |
-|  +--------------+  +--------------+  +----------------+  +----------------+  |
-|         |                 |                   |                   |          |
-|         v                 v                   v                   v          |
-|  +--------------+  +--------------+  +------------------------------------+  |
-|  | AuthService  |  | AIService    |  | FirebaseService & NotificationSvc  |  |
-|  | (JWT/bcrypt) |  | (NLP + LLM)  |  | (Firestore CRUD + FCM Dispatch)    |  |
-|  +--------------+  +--------------+  +------------------------------------+  |
-+------------------------------------------|-----------------------------------+
-                                           | Firebase Admin SDK
-                                           v
-+------------------------------------------------------------------------------+
-|                           FIREBASE CLOUD PLATFORM                            |
-|                                                                              |
-|  +------------------------+  +---------------------+  +-------------------+  |
-|  | Cloud Firestore        |  | Firebase Cloud      |  | Firebase Auth     |  |
-|  | - users                |  | Messaging (FCM)     |  | (Identity Layer)  |  |
-|  | - emergency_alerts     |  | - SOS Alerts        |  +-------------------+  |
-|  | - families             |  | - Family Updates    |                         |
-|  | - reminders            |  +---------------------+                         |
-|  +------------------------+                                                  |
-+------------------------------------------------------------------------------+
-                                           | Push Notifications
-                                           v
-+------------------------------------------------------------------------------+
-|                       FAMILY CAREGIVER DEVICES / DASHBOARD                   |
-|   Receives instant SOS alerts with GPS link, checks daily wellness & meds    |
-+------------------------------------------------------------------------------+
-```
+- `/api/voice/process` classifies a transcript and returns a proposed action plus confirmation metadata. It does not itself place calls, send WhatsApp messages, or trigger Android SOS. The optional model call is an OpenAI-compatible Chat Completions request, not Gemini's native API.
+- `/api/auth/*` implements a small backend JWT/password flow. Only `/api/auth/me` uses its JWT dependency. Family, reminder, and emergency routes do not currently authenticate/authorize resource ownership.
+- `FirebaseService` uses Firestore/FCM when its Admin SDK initializes. Otherwise it falls back to process-local memory; that data is neither durable nor shared across replicas.
+- SOS `contacts` are interpreted as FCM device tokens by the backend. The current Android client sends saved phone numbers, so real push delivery requires token registration and mapping that are not implemented here. `contacts_notified` now contains only contacts for which the Firebase SDK returns a successful message ID; this still does not prove a person received or read the alert.
+- The backend's reminder update operation scans Firestore reminder documents or the memory fallback. It is separate from Android Room alarms.
 
----
+## Browser demo
 
-## 2. Android MVVM + Clean Architecture Layers
+`web-demo/index.html`, `style.css`, and `app.js` implement a standalone browser demonstration. `contact-matcher.js` and `confirmation.js` contain reusable matching/confirmation helpers and are loaded before `app.js`. Demo contacts are manually entered; the browser does not gain native access to all phone contacts. WhatsApp opens a prefilled Click-to-Chat URL and requires a manual Send action. SOS is explicitly simulated. Browser reminders use localStorage and a page timer, so they depend on the page/browser running and notification permission.
 
-The Android application (`com.apnasahara.app`) separates UI, domain rules, data sources, and device services into distinct layers:
+The Nginx image copies all three JavaScript modules and serves `nginx.conf`, which proxies `/api/` to a Compose service named `backend`. The current browser demo does not synchronize its contacts or reminders with the backend.
 
-### Layer Breakdown
+## Docker topology
 
-| Layer | Package | Responsibilities |
-|---|---|---|
-| **Presentation (UI)** | `ui.screens`, `ui.components`, `ui.navigation`, `ui.theme` | Accessible Jetpack Compose screens (large typography, high-contrast colors, bilingual labels), bottom navigation, SOS countdown UI, and confirmation cards. |
-| **ViewModel / State** | `ui.viewmodel` / state holders | Holds `StateFlow` UI state, orchestrates use cases/services, handles lifecycle-safe coroutines. |
-| **Domain** | `domain.model`, `domain.usecase` | Pure Kotlin models (`VoiceCommand`, `UserIntent`, `Language`, `ActionProposal`, `ActionStatus`, `Reminder`, `EmergencyContact`, `FamilyMember`, `UserPreferences`, `ChatMessage`) and business use cases. |
-| **Services** | `service.voice`, `service.intent`, `service.tts`, `service.sos`, `service.integration`, `service.notification` | Speech-to-text capture, on-device `IntentClassifier`, `VoiceCommandProcessor`, `TTSManager`, `SafetyPipeline`, `SOSForegroundService`, and native app/intent launchers. |
-| **Data** | `data.local`, `data.remote`, `data.repository` | Room database (`ApnaSaharaDatabase`), DAOs, Retrofit `ApiService`, DataStore preferences, and repositories mediating local vs. remote sync. |
-| **Receivers & Utils** | `receiver`, `util` | `ReminderBroadcastReceiver`, `BootReceiver` (reschedules alarms after reboot), `Constants`, and context extension helpers. |
+`docker-compose.yml` defines `backend` and `web-demo` on the default Compose network. The backend exposes port 8000, has a health check at `/health`, and the web container waits for it to become healthy. The web UI is exposed on port 3000; Nginx forwards API paths to `backend:8000`. Docker images use `.dockerignore` files to exclude credentials, local environments, caches, and tests. No persistent database volume is configured.
 
-### Dependency Flow
+## Configuration and security boundaries
 
-```
-UI (Compose) ──▶ ViewModel ──▶ Domain / Services ──▶ Repositories ──▶ Room / Retrofit
-```
+- `.env.example` documents development variables. `.env`, Firebase credentials, `google-services.json`, `local.properties`, signing keys, dumps, and generated output are excluded by `.gitignore`.
+- Production backend mode requires a non-placeholder `SECRET_KEY` at least 32 characters long. `CORS_ORIGINS` must list exact deployed origins.
+- Firebase Admin credentials must be provided to the backend through a secure runtime mount/workload identity; they are not part of the Docker image by default.
+- The committed Firebase configuration template is illustrative, not deployable security rules. Admin SDK access bypasses Firestore client rules.
+- Do not expose this backend to real user data until endpoint authentication, per-user authorization, rate limiting, persistent storage, and operational safeguards are in place.
 
-UI components never talk directly to Room DAOs or Retrofit; they observe immutable state from ViewModels and emit user intents (mic tap, confirmation response, SOS press).
+## Runtime limitations
 
----
-
-## 3. Voice Command Pipeline
-
-ApnaSahara processes every spoken or typed input through a deterministic multi-stage pipeline before any device action occurs:
-
-```
-[Microphone / Text Input]
-          │
-          ▼
-1. Speech-to-Text (Android SpeechRecognizer, hi-IN / en-IN)
-          │
-          ▼
-2. Language Detection (Devanagari ratio vs ASCII vs mixed -> HINDI / ENGLISH / HINGLISH)
-          │
-          ▼
-3. Intent Classification (On-device keyword/pattern scoring -> backend /api/voice/process fallback)
-   Intents: MAKE_CALL | SEND_MESSAGE | OPEN_APP | SET_REMINDER |
-            EMERGENCY_SOS | ASK_QUESTION | CONFIRM | DENY | REPEAT | CHANGE | CANCEL
-          │
-          ▼
-4. Entity Extraction (Contact name, app alias, time/date, medicine name, message text)
-          │
-          ▼
-5. Safety Pipeline Gate
-   ├── Low-risk / non-destructive (e.g., ASK_QUESTION, REPEAT) -> Speak response
-   └── Sensitive action (MAKE_CALL, SEND_MESSAGE, EMERGENCY_SOS, OPEN_APP, SET_REMINDER)
-          │
-          ▼
-6. Voice Confirmation Prompt (TTS asks in user's language, e.g. "Kya aap Neha ko call karein?")
-          │
-     ┌────┴────────────────┐
-     ▼                     ▼
-  CONFIRM ("Haan/Yes")   DENY / CANCEL ("Nahi/Ruko")
-     │                     │
-     ▼                     ▼
-  ActionExecutor         Abort & clear pending ActionProposal
-  (Android Intent / SOS)
-```
-
-### Language Detection Heuristics
-
-Both the Android processor and backend `AIService.detect_language` classify utterances into:
-- **HINDI (`hi`)**: Devanagari character ratio `> 0.6` (e.g., `"नेहा को कॉल करो"`).
-- **ENGLISH (`en`)**: Devanagari character ratio `< 0.1` with pure English keywords (e.g., `"Call Neha"`).
-- **HINGLISH (`hinglish`)**: Romanized Hindi + English code-mixing (e.g., `"Neha ko call karo"`, `"Subah 8 baje dawai ki yaad dilao"`).
-
----
-
-## 4. Safety Pipeline Description
-
-Elderly users frequently experience accidental taps or misheard speech recognition. ApnaSahara enforces a **never-auto-execute** policy via `ActionProposal` and the Safety Pipeline:
-
-1. **Proposal Creation**: Every classified sensitive command creates an `ActionProposal` with `status = ActionStatus.PENDING` and `requiresConfirmation = true`.
-2. **Spoken Readback**: `TTSManager` reads back the exact target and parameters in plain Hindi or English (e.g., *"Kya main Neha ko call karoon?"*).
-3. **Explicit Consent**: The microphone opens for a confirmation turn:
-   - **Confirm (`CONFIRM`)**: `"haan"`, `"yes"`, `"theek"`, `"bilkul"`, `"ok"`, `"हाँ"` → Transitions `ActionStatus.PENDING` → `CONFIRMED` → executes action → `EXECUTED`.
-   - **Deny (`DENY` / `CANCEL`)**: `"nahi"`, `"no"`, `"mat"`, `"ruko"`, `"cancel"`, `"नहीं"` → Transitions to `DENIED` and clears the pending proposal.
-   - **Modify (`CHANGE`)**: Allows the user to correct the contact name, time, or message before confirming.
-   - **Repeat (`REPEAT`)**: Re-speaks the confirmation prompt without altering state.
-4. **Emergency Override Countdown**: For `EMERGENCY_SOS`, instead of blocking on a dialog, ApnaSahara triggers a **5-second audible/visual countdown** with a prominent **Cancel** option so accidental triggers can be aborted while genuine emergencies dispatch rapidly even if the user cannot speak again.
-
----
-
-## 5. Third-Party Integration Tiers
-
-Android security restrictions prevent silent third-party app control without Accessibility abuse. ApnaSahara uses four clean, policy-compliant integration tiers:
-
-| Tier | Mechanism | Apps / Capabilities | User Experience |
-|---|---|---|---|
-| **Tier 1: Native Android Intents** | Direct system intents (`ACTION_CALL`, `ACTION_DIAL`, `ACTION_SENDTO`, `AlarmManager`) | Phone calls, SMS, local medicine/appointment alarms | Executes immediately after voice confirmation with full native OS reliability. |
-| **Tier 2: Deep Links & Package Launch** | `PackageManager.getLaunchIntentForPackage` & `https://wa.me/` / `whatsapp://send` URIs | WhatsApp prefilled chat, YouTube, Camera, Gallery, Chrome, Google Maps, Settings | Opens the exact target screen or pre-fills recipient and message text. |
-| **Tier 3: Android Share Sheet** | `Intent.ACTION_SEND` | Sharing health updates, photos, or location snippets to installed messaging apps | Hands structured content to the user's chosen app safely. |
-| **Tier 4: Guided Voice Handoff** | Package launch + spoken TTS instruction | WhatsApp Send button tap, Facebook/Instagram browsing, third-party portals | Opens the app and speaks step-by-step guidance (e.g., *"WhatsApp khul gaya hai, ab Send button dabaiye"*) without scraping private accounts. |
-
----
-
-## 6. Emergency SOS Flow
-
-ApnaSahara provides both **one-tap SOS** (`SOSButton`) and **voice-activated SOS** (*"Madad karo!"*, *"Help!"*, *"Emergency!"*, *"Bachao!"*):
-
-```
-[SOS Triggered: Voice or One-Tap]
-          │
-          ▼
-[5-Second Countdown + Vibration + Spoken Warning]
-          │
-     ┌────┴─────────────────────┐
-     │ User taps Cancel /       │ Countdown completes
-     │ says "Nahi / Cancel"     │
-     ▼                          ▼
-[Aborted Safely]      [Start SOSForegroundService]
-                                │
-          ┌─────────────────────┼─────────────────────┐
-          ▼                     ▼                     ▼
-  [Fetch GPS Location]  [Query EmergencyContactDao] [POST /api/emergency/sos]
-          │                     │                     │
-          │                     ▼                     ▼
-          │             [Fallback SMS / Call     [Store in Firestore +
-          │              if offline]              Dispatch FCM Push to Family
-          │                                       with Google Maps URL]
-          └─────────────────────┼─────────────────────┘
-                                ▼
-                    [Live Location Streaming]
-                    POST /api/emergency/location
-                                │
-                                ▼
-                    [Family Member Acknowledges]
-                    PUT /api/emergency/acknowledge/{alert_id}
-                    (Status: "active" -> "acknowledged")
-```
-
-### Offline Resilience
-If the backend is unreachable during an emergency, the Android client still:
-- Sounds the local alarm and activates `SOSForegroundService`.
-- Sends fallback SMS messages (`SEND_SMS`) containing the last known GPS coordinates to priority contacts from Room (`emergency_contacts`).
-- Initiates a call to the Priority #1 emergency contact if configured.
-
----
-
-## 7. Database Schema
-
-### A. Android Room Database (`apna_sahara_database`, Version 1)
-
-Defined in `ApnaSaharaDatabase.kt`:
-
-#### Table: `reminders` (`ReminderEntity`)
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `id` | `Long` | Primary Key (autoGenerate) | Unique local reminder ID |
-| `title` | `String` | NOT NULL | Reminder title (e.g., `"BP Medicine"`) |
-| `description` | `String` | NOT NULL | Dosage or appointment notes |
-| `type` | `String` | NOT NULL | `MEDICINE`, `APPOINTMENT`, `DAILY_TASK`, `CUSTOM` |
-| `dateTime` | `Long` | NOT NULL | Epoch milliseconds of scheduled trigger |
-| `repeatType` | `String` | NOT NULL | `ONCE`, `DAILY`, `WEEKLY` |
-| `isCompleted` | `Boolean` | Default `false` | Completion flag |
-| `isActive` | `Boolean` | Default `true` | Active alarm status |
-| `createdAt` | `Long` | NOT NULL | Creation epoch timestamp |
-
-#### Table: `emergency_contacts` (`EmergencyContactEntity`)
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `id` | `Long` | Primary Key (autoGenerate) | Unique contact ID |
-| `name` | `String` | NOT NULL | Contact display name |
-| `phoneNumber` | `String` | NOT NULL | Dialable phone number |
-| `relationship` | `String` | NOT NULL | e.g., `"Son"`, `"Daughter"`, `"Doctor"` |
-| `priority` | `Int` | NOT NULL | Escalation priority (`1` = highest) |
-| `isActive` | `Boolean` | Default `true` | Included in SOS broadcasts |
-
-#### Table: `chat_messages` (`ChatMessageEntity`)
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `id` | `Long` | Primary Key (autoGenerate) | Message ID |
-| `text` | `String` | NOT NULL | Transcript or assistant reply |
-| `isUser` | `Boolean` | NOT NULL | `true` for user utterance, `false` for assistant |
-| `timestamp` | `Long` | NOT NULL | Epoch timestamp |
-| `language` | `String` | Default `"hi"` | `"hi"`, `"en"`, `"hinglish"` |
-
-### B. Cloud Firestore Collections
-
-Managed by `backend/services/firebase_service.py` (with automatic in-memory fallback when Firebase credentials are not configured):
-
-| Collection | Document ID | Key Fields |
-|---|---|---|
-| `users` | `user_id` (UUID) | `id`, `email`, `name`, `phone`, `language`, `password_hash`, `created_at` |
-| `emergency_alerts` | `alert_id` (UUID) | `alert_id`, `user_id`, `latitude`, `longitude`, `contacts`, `message`, `timestamp`, `status`, `acknowledged_by[]`, `location_history[]` |
-| `families` | `user_id` | `user_id`, `user_name`, `last_active`, `reminders_today`, `reminders_completed`, `emergency_status`, `family_members[]` |
-| `reminders` | `user_id` | `user_id`, `reminders[]` (`id`, `title`, `description`, `type`, `date_time`, `repeat_type`, `is_completed`) |
-
----
-
-## 8. Security Model
-
-| Control | Implementation |
-|---|---|
-| **Secret Management** | All API keys, JWT secrets, and Firebase credential paths are stored in `.env` and excluded via `.gitignore`. Only `.env.template` and `firebase-config-template.json` are committed. |
-| **Password Hashing** | Passwords are hashed using `passlib` (`bcrypt`) before persistence; plaintext passwords are never stored or returned in API responses. |
-| **JWT Authentication** | `AuthService` signs tokens with `HS256` and `SECRET_KEY` (24-hour default TTL) and validates Bearer tokens via FastAPI `OAuth2PasswordBearer`. |
-| **Firestore Access Control** | Security rules restrict `users` and `reminders` documents to the owning `request.auth.uid`, and scope `families` and `emergency_alerts` updates to the owner and linked family members. |
-| **Least-Privilege Android Permissions** | Dangerous permissions (`RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `CALL_PHONE`, `SEND_SMS`, `POST_NOTIFICATIONS`) are requested transparently during onboarding with clear Hindi/English explanations. |
-| **Action Safety Pipeline** | Sensitive device actions cannot execute silently; voice readback and explicit confirmation protect elderly users from misrecognition or accidental taps. |
-| **Service Account Isolation** | The Firebase Admin SDK `service-account.json` resides exclusively on the backend and is never packaged inside the Android APK. |
+Device speech/TTS locale availability varies. Android alarms depend on notification/exact-alarm permissions and OEM background policies. Android SMS/call behavior requires real-device testing. Firebase, FCM and external model behavior require configured services. Docker images, Compose networking, and deployment are not considered verified until run in their target environment.

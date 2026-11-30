@@ -160,7 +160,10 @@ class ActionValidator {
             }
 
             UserIntent.EMERGENCY_SOS -> {
-                ValidationResult(isValid = true, requiresConfirmation = false)
+                ValidationResult(
+                    isValid = true,
+                    requiresConfirmation = requiresConfirm
+                )
             }
 
             else -> ValidationResult(isValid = true, requiresConfirmation = false)
@@ -229,9 +232,9 @@ class ActionValidator {
 
             UserIntent.EMERGENCY_SOS -> {
                 if (isEnglish) {
-                    "Triggering Emergency SOS now. Say Cancel to stop."
+                    "Do you want to trigger Emergency SOS now? Say Yes or No."
                 } else {
-                    "Emergency SOS shuru ho raha hai. Rokne ke liye Cancel bolein."
+                    "Kya abhi Emergency SOS shuru karoon? Haan ya Nahi bolein."
                 }
             }
 

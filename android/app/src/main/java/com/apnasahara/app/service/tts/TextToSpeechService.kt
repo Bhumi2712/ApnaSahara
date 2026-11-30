@@ -3,6 +3,7 @@ package com.apnasahara.app.service.tts
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.apnasahara.app.service.voice.VoiceLanguageSupport
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
@@ -79,11 +80,7 @@ class TextToSpeechService(
     fun setLanguage(language: String): Boolean {
         currentLanguage = language
         val engine = tts ?: return false
-        val targetLocale = when (language.lowercase()) {
-            "en", "en-in", "english" -> Locale("en", "IN")
-            "hi", "hi-in", "hindi", "hinglish" -> Locale("hi", "IN")
-            else -> Locale("hi", "IN")
-        }
+        val targetLocale = localeFor(language)
 
         val result = engine.setLanguage(targetLocale)
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -92,6 +89,16 @@ class TextToSpeechService(
         }
         return true
     }
+
+    fun isLanguageAvailable(language: String): Boolean {
+        val engine = tts ?: return false
+        val result = engine.isLanguageAvailable(localeFor(language))
+        return result >= TextToSpeech.LANG_AVAILABLE
+    }
+
+    private fun localeFor(language: String): Locale = Locale.forLanguageTag(
+        VoiceLanguageSupport.speechLocale(language)
+    )
 
     fun setSpeed(speed: Float) {
         currentSpeed = speed.coerceIn(0.5f, 2.0f)

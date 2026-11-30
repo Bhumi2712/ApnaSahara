@@ -362,8 +362,21 @@ class FirebaseService:
 
     @staticmethod
     def update_reminder(reminder_id: str, update_data: dict) -> Optional[dict]:
-        """Update a single reminder across all users (simple scan)."""
-        # In-memory path
+        """Update a reminder in Firestore or the in-memory development store."""
+        if _firestore_client is not None:
+            try:
+                for document in _firestore_client.collection("reminders").stream():
+                    document_data = document.to_dict() or {}
+                    reminders = list(document_data.get("reminders", []))
+                    for index, reminder in enumerate(reminders):
+                        if reminder.get("id") == reminder_id:
+                            updated = {**reminder, **update_data}
+                            reminders[index] = updated
+                            document.reference.set({"reminders": reminders}, merge=True)
+                            return updated
+            except Exception as exc:
+                logger.error("Firestore update_reminder failed: %s", exc)
+
         for user_id, reminders in _mem_reminders.items():
             for reminder in reminders:
                 if reminder.get("id") == reminder_id:

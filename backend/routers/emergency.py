@@ -44,7 +44,7 @@ async def trigger_sos(alert: EmergencyAlert) -> EmergencyAlertResponse:
         alert_id=stored_alert["alert_id"],
         status=stored_alert["status"],
         contacts_notified=contacts_notified,
-        location_shared=True,
+        location_shared=bool(alert.latitude or alert.longitude),
         timestamp=stored_alert["timestamp"],
     )
 

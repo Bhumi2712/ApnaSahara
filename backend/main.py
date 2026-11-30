@@ -27,7 +27,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -64,6 +64,7 @@ async def root() -> dict[str, Any]:
 
 
 @app.get("/health", tags=["System"])
+@app.get("/api/health", tags=["System"], include_in_schema=False)
 async def health_check() -> dict[str, Any]:
     """Health check endpoint for monitoring and readiness probes."""
     firebase_ready = firebase_service.initialize()

@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,7 @@ import com.apnasahara.app.ui.theme.White
 import com.apnasahara.app.ui.screens.AddReminderScreen
 import com.apnasahara.app.ui.screens.RemindersScreen
 import com.apnasahara.app.ui.screens.RemindersViewModel
+import com.apnasahara.app.ui.screens.SettingsViewModel
 import com.apnasahara.app.util.Constants
 import com.apnasahara.app.util.dialPhoneNumber
 import com.apnasahara.app.util.hasAudioPermission
@@ -147,8 +149,19 @@ fun AppNavGraph(
         }
 
         composable(Screen.LanguageSelect.route) {
+            val settingsViewModel: SettingsViewModel = viewModel()
+            val preferences by settingsViewModel.userPreferences.collectAsState()
             LanguageSelectDestination(
-                onLanguageSelected = { navController.navigate(Screen.PermissionSetup.route) },
+                currentLanguage = preferences.language,
+                onLanguageSelected = { language ->
+                    settingsViewModel.updateLanguage(language) {
+                        if (navController.previousBackStackEntry?.destination?.route == Screen.Settings.route) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(Screen.PermissionSetup.route)
+                        }
+                    }
+                },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -203,7 +216,9 @@ fun AppNavGraph(
         }
 
         composable(Screen.Settings.route) {
+            val settingsViewModel: SettingsViewModel = viewModel()
             SettingsDestination(
+                settingsViewModel = settingsViewModel,
                 onOpenLanguage = { navController.navigate(Screen.LanguageSelect.route) },
                 onOpenPermissions = { navController.navigate(Screen.PermissionSetup.route) },
                 onOpenEmergencyContacts = { navController.navigate(Screen.EmergencyContacts.route) }
@@ -304,72 +319,68 @@ private fun OnboardingDestination(onContinue: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LanguageSelectDestination(
+    currentLanguage: String,
     onLanguageSelected: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    var selectedLanguage by remember { mutableStateOf(Constants.DEFAULT_LANGUAGE) }
+    val normalizedCurrentLanguage = if (currentLanguage == "hinglish") "hi-en" else currentLanguage
+    var selectedLanguage by remember(normalizedCurrentLanguage) { mutableStateOf(normalizedCurrentLanguage) }
+    val languages = remember {
+        listOf(
+            "hi" to "हिन्दी (Hindi)", "en" to "English", "hi-en" to "Hinglish (Hindi + English)",
+            "pa" to "ਪੰਜਾਬੀ (Punjabi)", "bn" to "বাংলা (Bengali)", "mr" to "मराठी (Marathi)",
+            "gu" to "ગુજરાતી (Gujarati)", "ta" to "தமிழ் (Tamil)", "te" to "తెలుగు (Telugu)",
+            "kn" to "ಕನ್ನಡ (Kannada)", "ml" to "മലയാളം (Malayalam)", "or" to "ଓଡ଼ିଆ (Odia)",
+            "as" to "অসমীয়া (Assamese)", "ur" to "اردو (Urdu)"
+        )
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         TopAppBar(
-            title = {
-                Text(
-                    text = stringResource(R.string.select_language_title),
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
+            title = { Text(text = stringResource(R.string.select_language_title), style = MaterialTheme.typography.titleLarge) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
         )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        Text(text = stringResource(R.string.select_language_en), style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Speech recognition availability is checked against the installed recognizer when you start a conversation; if its locale is unavailable, the app tries a reported Hindi or English locale and shows a notice. Text-to-speech uses the installed TTS voice and may fall back to English. These locale choices do not add translations or command understanding: commands and responses are strongest in Hindi, Hinglish and English; other listed languages are recognition/TTS locale requests only.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        languages.forEach { (code, label) ->
+            LanguageOptionCard(
+                title = label,
+                subtitle = if (code == "hi-en") "Hindi-English mixed speech (Hindi recognition locale)" else "Speech locale: ${speechLocaleFor(code)}",
+                selected = selectedLanguage == code,
+                onClick = { selectedLanguage = code }
+            )
+        }
+        Button(
+            onClick = { onLanguageSelected(selectedLanguage) },
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            shape = RoundedCornerShape(18.dp)
         ) {
-            Text(
-                text = stringResource(R.string.select_language_en),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            LanguageOptionCard(
-                title = stringResource(R.string.language_hindi),
-                subtitle = "बोलने और पढ़ने के लिए हिन्दी",
-                selected = selectedLanguage == Constants.LANGUAGE_HINDI,
-                onClick = { selectedLanguage = Constants.LANGUAGE_HINDI }
-            )
-            LanguageOptionCard(
-                title = stringResource(R.string.language_english),
-                subtitle = "Easy English voice & labels",
-                selected = selectedLanguage == Constants.LANGUAGE_ENGLISH,
-                onClick = { selectedLanguage = Constants.LANGUAGE_ENGLISH }
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Button(
-                onClick = { onLanguageSelected(selectedLanguage) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.get_started),
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
+            Text(text = stringResource(R.string.get_started), style = MaterialTheme.typography.titleMedium)
         }
     }
 }
 
+private fun speechLocaleFor(language: String): String = when (language) {
+    "hi", "hi-en" -> "hi-IN"
+    "en" -> "en-IN"
+    "ur" -> "ur-IN"
+    else -> "$language-IN"
+}
 @Composable
 private fun LanguageOptionCard(
     title: String,
@@ -425,6 +436,7 @@ private fun PermissionSetupDestination(onComplete: () -> Unit) {
     val requiredPermissions = remember {
         buildList {
             add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.READ_CONTACTS)
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.CALL_PHONE)
             add(Manifest.permission.SEND_SMS)
@@ -441,6 +453,10 @@ private fun PermissionSetupDestination(onComplete: () -> Unit) {
     }
 
     val micGranted = remember(permissionsRefreshKey) { context.hasAudioPermission() }
+    val contactsGranted = remember(permissionsRefreshKey) {
+        androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
     val locationGranted = remember(permissionsRefreshKey) { context.hasLocationPermission() }
     val notifGranted = remember(permissionsRefreshKey) { context.hasNotificationPermission() }
 
@@ -465,6 +481,11 @@ private fun PermissionSetupDestination(onComplete: () -> Unit) {
             icon = Icons.Filled.Mic,
             title = "माइक्रोफ़ोन / Microphone",
             granted = micGranted
+        )
+        PermissionRowCard(
+            icon = Icons.Filled.Contacts,
+            title = "Contacts (used to match spoken recipients on this device)",
+            granted = contactsGranted
         )
         PermissionRowCard(
             icon = Icons.Filled.Security,
@@ -1045,11 +1066,14 @@ private fun FamilyDashboardDestination(onManageContacts: () -> Unit) {
 
 @Composable
 private fun SettingsDestination(
+    settingsViewModel: SettingsViewModel,
     onOpenLanguage: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenEmergencyContacts: () -> Unit
 ) {
     var extraLargeText by remember { mutableStateOf(true) }
+    val preferences by settingsViewModel.userPreferences.collectAsState()
+    val ttsVoiceAvailable by settingsViewModel.ttsVoiceAvailable.collectAsState()
 
     Column(
         modifier = Modifier
@@ -1069,6 +1093,15 @@ private fun SettingsDestination(
             icon = Icons.Filled.Language,
             title = stringResource(R.string.setting_language),
             onClick = onOpenLanguage
+        )
+        Text(
+            text = when (ttsVoiceAvailable) {
+                true -> "Text-to-speech voice is reported available for ${preferences.language}."
+                false -> "Text-to-speech voice or engine is unavailable for ${preferences.language}; the assistant attempts its English fallback."
+                null -> "Text-to-speech voice availability is being checked."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         SettingsActionCard(
             icon = Icons.Filled.Contacts,

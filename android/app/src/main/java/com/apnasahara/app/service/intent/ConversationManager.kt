@@ -50,32 +50,6 @@ class ConversationManager(
     ): ConversationResult {
         lastLanguage = preferredLanguage
 
-        // Emergency SOS always takes immediate priority regardless of state
-        if (command.intent == UserIntent.EMERGENCY_SOS) {
-            val sosProposal = ActionProposal(
-                id = UUID.randomUUID().toString(),
-                intent = UserIntent.EMERGENCY_SOS,
-                description = "Emergency SOS",
-                parameters = emptyMap(),
-                requiresConfirmation = false,
-                status = ActionStatus.CONFIRMED
-            )
-            pendingProposal = null
-            currentState = ConversationState.EXECUTING
-            val msg = if (preferredLanguage == Language.ENGLISH) {
-                "Starting Emergency SOS right away! Sending alerts to your family."
-            } else {
-                "Emergency SOS shuru ho raha hai! Aapke parivar ko turant sandesh bheja ja raha hai."
-            }
-            lastResponseText = msg
-            return ConversationResult(
-                state = currentState,
-                responseText = msg,
-                executedAction = sosProposal,
-                shouldExecute = true
-            )
-        }
-
         // Handle confirmation flow if waiting for user response
         if (currentState == ConversationState.AWAITING_CONFIRMATION && pendingProposal != null) {
             val currentProposal = pendingProposal!!
@@ -96,9 +70,39 @@ class ConversationManager(
                     ConversationResult(state = currentState, responseText = msg)
                 }
                 else -> {
+                    val currentName = currentProposal.parameters["contact_name"].orEmpty().trim()
+                    val incomingName = command.entities["contact_name"].orEmpty().trim()
+                    val incomingPhone = command.entities["phone_number"].orEmpty()
+                    val currentPhone = currentProposal.parameters["phone_number"].orEmpty()
+                    if (currentProposal.intent in setOf(UserIntent.MAKE_CALL, UserIntent.SEND_MESSAGE) &&
+                        currentName.isNotEmpty() && incomingName.isEmpty() && incomingPhone.isNotEmpty() &&
+                        incomingPhone.filter(Char::isDigit) != currentPhone.filter(Char::isDigit)
+                    ) {
+                        val message = if (preferredLanguage == Language.ENGLISH) {
+                            "I cancelled the pending action because that number differs from the named contact. Please repeat the full request with the saved contact name."
+                        } else {
+                            "Named contact se number alag hai, isliye pending action cancel kar diya. Kripya saved contact name ke saath poora request dobara bolein."
+                        }
+                        lastResponseText = message
+                        pendingProposal = null
+                        currentState = ConversationState.IDLE
+                        return ConversationResult(
+                            state = ConversationState.IDLE,
+                            responseText = message,
+                            shouldExecute = false
+                        )
+                    }
+
                     val updatedParams = currentProposal.parameters.toMutableMap()
                     command.entities.forEach { (k, v) ->
                         if (v.isNotBlank()) updatedParams[k] = v
+                    }
+                    if (currentName.isNotEmpty() && incomingName.isNotEmpty() &&
+                        !currentName.equals(incomingName, ignoreCase = true) &&
+                        command.entities["contact_record_id"].isNullOrBlank()
+                    ) {
+                        updatedParams.remove("phone_number")
+                        updatedParams.remove("contact_record_id")
                     }
 
                     val rawText = command.transcribedText.trim()
@@ -248,6 +252,23 @@ class ConversationManager(
             }
             lastResponseText = msg
             return ConversationResult(state = currentState, responseText = msg)
+        }
+
+        val validation = actionValidator.validateAction(proposal, lastLanguage)
+        if (!validation.isValid) {
+            currentState = ConversationState.AWAITING_CONFIRMATION
+            val message = validation.errorMessage ?: if (lastLanguage == Language.ENGLISH) {
+                "Please provide the missing details before I continue."
+            } else {
+                "Aage badhne se pehle zaroori jaankari batayein."
+            }
+            lastResponseText = message
+            return ConversationResult(
+                state = currentState,
+                responseText = message,
+                proposal = proposal,
+                shouldExecute = false
+            )
         }
 
         val confirmed = proposal.copy(status = ActionStatus.CONFIRMED)

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from services.ai_service import AIService
+from services.firebase_service import firebase_service
 
 client = TestClient(app)
 
@@ -69,11 +70,35 @@ def test_voice_process_english() -> None:
     data = response.json()
     assert data["intent"] == "SET_REMINDER"
     assert data["action"]["type"] == "set_reminder"
-    assert "Reminder set" in data["response_text"]
+    assert data["requires_confirmation"] is True
+    assert "does not save alarms" in data["response_text"]
 
 
-def test_emergency_sos() -> None:
+def test_voice_action_responses_do_not_claim_external_actions_were_performed() -> None:
+    for text in (
+        "Call Neha",
+        "Send WhatsApp to Neha",
+        "Emergency SOS",
+        "Open YouTube",
+        "Set a medicine reminder for 8 pm",
+    ):
+        response = client.post(
+            "/api/voice/process",
+            json={"text": text, "language": "en", "user_id": "demo-user"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["requires_confirmation"] is True
+        assert data["action"] is not None
+        assert not any(phrase in data["response_text"].lower() for phrase in (
+            "calling now", "sending message", "sending sos", "notifying your family now",
+            "reminder set", "opening youtube"
+        ))
+
+
+def test_emergency_sos(monkeypatch) -> None:
     """Emergency SOS lifecycle: trigger -> status -> location -> acknowledge."""
+    monkeypatch.setattr(firebase_service, "send_push_notification", lambda **_: None)
     sos_payload = {
         "user_id": "elder_sos_1",
         "latitude": 28.6139,
@@ -88,7 +113,7 @@ def test_emergency_sos() -> None:
     alert_id = sos_data["alert_id"]
     assert sos_data["status"] == "active"
     assert sos_data["location_shared"] is True
-    assert sos_data["contacts_notified"] == ["family_token_1", "family_token_2"]
+    assert sos_data["contacts_notified"] == []
 
     # Check status
     status_res = client.get(f"/api/emergency/status/{alert_id}")
@@ -121,6 +146,24 @@ def test_emergency_sos() -> None:
     ack_data = ack_res.json()
     assert ack_data["status"] == "acknowledged"
     assert len(ack_data["acknowledged_by"]) == 1
+
+
+def test_emergency_sos_reports_only_confirmed_pushes(monkeypatch) -> None:
+    """The API must not label failed push attempts as delivered contacts."""
+    monkeypatch.setattr(firebase_service, "send_push_notification", lambda **_: "message-id")
+    response = client.post(
+        "/api/emergency/sos",
+        json={
+            "user_id": "elder_sos_delivery_test",
+            "latitude": 28.6,
+            "longitude": 77.2,
+            "contacts": ["device-token-test"],
+            "timestamp": "2026-11-29T08:00:00Z",
+            "message": "Test alert",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["contacts_notified"] == ["device-token-test"]
 
 
 def test_language_detection() -> None:

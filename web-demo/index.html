@@ -18,6 +18,17 @@
         <p class="app-tagline">आपका भरोसेमंद आवाज़ साथी • Senior Voice Companion</p>
       </div>
       <div class="header-actions">
+        <label class="language-picker" for="languageSelect">Language
+          <select id="languageSelect" aria-label="Choose speech language">
+            <option value="hi">Hindi</option><option value="en">English</option>
+            <option value="hi-en">Hinglish (Hindi locale)</option><option value="pa">Punjabi</option>
+            <option value="bn">Bengali</option><option value="mr">Marathi</option>
+            <option value="gu">Gujarati</option><option value="ta">Tamil</option>
+            <option value="te">Telugu</option><option value="kn">Kannada</option>
+            <option value="ml">Malayalam</option><option value="or">Odia</option>
+            <option value="as">Assamese</option><option value="ur">Urdu</option>
+          </select>
+        </label>
         <button class="btn-contacts-toggle" id="btnToggleContacts" aria-label="Open Contacts Directory">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span>Contacts / संपर्क (<span id="contactCount">0</span>)</span>
@@ -44,7 +55,7 @@
             <span>✕ Close</span>
           </button>
         </div>
-        <p class="card-desc">Call & WhatsApp commands use numbers saved in this directory:</p>
+        <p class="card-desc">Add demo contacts here. Browsers cannot read the phone's native contacts. Numbers stay in this browser's local storage.</p>
 
         <div class="contacts-list" id="contactsList">
           <!-- Rendered dynamically -->
@@ -99,11 +110,13 @@
             <span class="mic-label">Boliye / बोलिए</span>
           </button>
         </div>
+        <button class="voice-stop-button" id="stopVoiceButton" type="button" hidden>Stop conversation</button>
 
         <!-- Status Indicator Pill -->
         <div class="status-pill idle" id="statusPill">
           <span class="status-text" id="statusText">Mujhse Bolein... / Tap Mic</span>
         </div>
+        <p class="demo-capability-note">Voice recognition requires browser support and microphone permission. The demo listens only while this page is open.</p>
 
         <!-- Text Input Fallback Form -->
         <form class="text-input-form" id="textInputForm">
@@ -198,6 +211,8 @@
     </main>
   </div>
 
+  <script src="contact-matcher.js"></script>
+  <script src="confirmation.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -42,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -106,6 +110,20 @@ fun HomeScreen(
     val partialTranscript by viewModel.partialTranscript.collectAsState()
     val messages by viewModel.messages.collectAsState()
     val pendingAction by viewModel.pendingAction.collectAsState()
+    val voiceSessionActive by viewModel.voiceSessionActive.collectAsState()
+    val languageNotice by viewModel.languageNotice.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.onHostStopped()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.onHostStopped()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -325,13 +343,19 @@ fun HomeScreen(
                 VoiceMicButton(
                     state = micState,
                     onClick = {
-                        when (status) {
-                            AssistantStatus.LISTENING -> viewModel.stopListening()
-                            AssistantStatus.SPEAKING -> viewModel.cancelCurrentFlow()
-                            else -> startListeningWithPermission()
-                        }
+                        if (voiceSessionActive) viewModel.stopListening() else startListeningWithPermission()
                     }
                 )
+
+                if (voiceSessionActive) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.stopListening() },
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Stop conversation / Baat rokhein", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -364,6 +388,15 @@ fun HomeScreen(
                             MicState.LISTENING -> EmergencyRed
                             MicState.PROCESSING -> Color(0xFF0D47A1)
                         },
+                        textAlign = TextAlign.Center
+                    )
+                }
+                languageNotice?.let { notice ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = notice,
+                        fontSize = 14.sp,
+                        color = Color(0xFF6D4C41),
                         textAlign = TextAlign.Center
                     )
                 }

@@ -72,13 +72,20 @@ async def generate_voice_response(payload: VoiceResponseRequest) -> dict[str, An
     else:
         effective_intent = intent
 
-    response_text = ai_service.generate_response(
+    action_intent = effective_intent if isinstance(effective_intent, str) else str(effective_intent)
+    proposal_response = ai_service.action_proposal_response(
+        intent=action_intent,
+        entities=entities,
+        language=language,
+        confirmed=payload.confirmed is True,
+    )
+    response_text = proposal_response or ai_service.generate_response(
         intent=effective_intent,
         entities=entities,
         language=language,
     )
 
-    if payload.use_llm and payload.text:
+    if payload.use_llm and payload.text and proposal_response is None:
         llm_reply = await ai_service.call_llm(payload.text)
         if llm_reply:
             response_text = llm_reply

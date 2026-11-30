@@ -1,5 +1,6 @@
 package com.apnasahara.app.data.remote
 
+import com.apnasahara.app.BuildConfig
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import okhttp3.Interceptor
@@ -11,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 object RetrofitClient {
 
-    private const val BASE_URL = "http://10.0.2.2:8000/api/"
+    private val BASE_URL = BuildConfig.API_BASE_URL
     private const val TIMEOUT_SECONDS = 30L
 
     @Volatile
@@ -37,7 +38,11 @@ object RetrofitClient {
 
     private val loggingInterceptor: HttpLoggingInterceptor by lazy {
         HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BODY
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
         }
     }
 

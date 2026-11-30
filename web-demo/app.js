@@ -20,6 +20,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const remindersList = document.getElementById('remindersList');
   const btnClearReminders = document.getElementById('btnClearReminders');
   const btnNotifPerm = document.getElementById('btnNotifPerm');
+  const languageSelect = document.getElementById('languageSelect');
+  const stopVoiceButton = document.getElementById('stopVoiceButton');
+  const contactsCard = document.getElementById('contactsCard');
+  const contactsList = document.getElementById('contactsList');
+  const contactCount = document.getElementById('contactCount');
+  const addContactForm = document.getElementById('addContactForm');
 
   // Quick Action Buttons
   const btnQuickCall = document.getElementById('btnQuickCall');
@@ -36,6 +42,14 @@ document.addEventListener('DOMContentLoaded', () => {
   let accumulatedFinalTranscript = '';
   let pendingProposal = null; // { intent, prompt, recipient, message, title, time, action, missingDetail }
   let recognition = null;
+  let voiceSessionActive = false;
+  let recognitionRetryCount = 0;
+  let recognitionRestartTimer = null;
+  let speechGeneration = 0;
+  let selectedLanguage = localStorage.getItem('apna_sahara_web_language') || 'hi';
+  const languageLocales = { hi: 'hi-IN', en: 'en-IN', 'hi-en': 'hi-IN', pa: 'pa-IN', bn: 'bn-IN', mr: 'mr-IN', gu: 'gu-IN', ta: 'ta-IN', te: 'te-IN', kn: 'kn-IN', ml: 'ml-IN', or: 'or-IN', as: 'as-IN', ur: 'ur-IN' };
+  languageSelect.value = languageLocales[selectedLanguage] ? selectedLanguage : 'hi';
+  selectedLanguage = languageSelect.value;
 
   // Initialize Speech Recognition
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -43,13 +57,13 @@ document.addEventListener('DOMContentLoaded', () => {
     recognition = new SpeechRecognition();
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.lang = 'hi-IN'; // Hindi / Hinglish locale
+    recognition.lang = languageLocales[selectedLanguage];
 
     recognition.onstart = () => {
       appState = pendingProposal ? 'awaiting_confirmation' : 'listening';
       hasProcessedCurrentSpeech = false;
       accumulatedFinalTranscript = '';
-      const labelText = pendingProposal ? "Bolein 'Haan' ya 'Nahi'..." : "Sun raha hoon... Bolein!";
+      const labelText = pendingProposal ? "Say Yes, No, or the contact name..." : "Listening... say Stop to end";
       setMicState('listening', labelText);
     };
 
@@ -73,11 +87,13 @@ document.addEventListener('DOMContentLoaded', () => {
       console.warn('Speech recognition error event:', event.error);
       if (event.error === 'not-allowed') {
         speakResponse('Microphone permission zaroori hai. Type karke bhi bol sakte hain.');
+        voiceSessionActive = false;
         setMicState('idle', 'Permission Required');
-      } else if (event.error !== 'no-speech') {
-        setMicState('idle', 'Mujhse Bolein...');
+      } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+        voiceSessionActive = false;
+        setMicState('idle', `Speech unavailable (${event.error}). Use text input.`);
       }
-      appState = 'idle';
+      if (event.error !== 'no-speech' && event.error !== 'aborted') appState = 'idle';
     };
 
     recognition.onend = () => {
@@ -87,8 +103,19 @@ document.addEventListener('DOMContentLoaded', () => {
       // Execute command ONLY ONCE upon recognition completion
       if (fullUtterance && !hasProcessedCurrentSpeech) {
         hasProcessedCurrentSpeech = true;
+        recognitionRetryCount = 0;
         processUserInput(fullUtterance);
-      } else if (appState !== 'processing' && !pendingProposal) {
+      } else if (voiceSessionActive && appState !== 'processing' && appState !== 'executing') {
+        appState = 'idle';
+        if (recognitionRetryCount < 2) {
+          recognitionRetryCount++;
+          scheduleRecognitionRestart(500);
+        } else {
+          voiceSessionActive = false;
+          appState = 'idle';
+          setMicState('idle', 'No speech heard. Tap mic to try again.');
+        }
+      } else if (appState !== 'processing' && appState !== 'executing' && !voiceSessionActive) {
         appState = 'idle';
         setMicState('idle', 'Mujhse Bolein...');
       }
@@ -97,6 +124,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Render Initial UI State
   renderReminders();
+  renderContacts();
+  languageSelect.addEventListener('change', () => {
+    selectedLanguage = languageSelect.value;
+    localStorage.setItem('apna_sahara_web_language', selectedLanguage);
+    if (recognition) {
+      recognition.lang = languageLocales[selectedLanguage] || 'hi-IN';
+      if (appState === 'listening') {
+        try { recognition.stop(); } catch (_) {}
+      }
+    }
+    addChatMessage(`Speech language selected: ${languageSelect.options[languageSelect.selectedIndex].text}`, false);
+  });
   addChatMessage('Namaste! Main aapka ApnaSahara hoon. Mic dabakar ya text likhkar apni baat bolein.', false);
 
   // Setup Browser Notification Loop
@@ -106,11 +145,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
   micButton.addEventListener('click', () => {
     if (appState === 'processing' || appState === 'executing') return;
-    if (appState === 'listening') {
+    if (voiceSessionActive) {
       stopListening();
     } else {
+      voiceSessionActive = true;
+      recognitionRetryCount = 0;
       startListening();
     }
+  });
+
+  stopVoiceButton.addEventListener('click', stopListening);
+
+  document.getElementById('btnToggleContacts').addEventListener('click', () => contactsCard.classList.toggle('hidden'));
+  document.getElementById('btnCloseContacts').addEventListener('click', () => contactsCard.classList.add('hidden'));
+  addContactForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = document.getElementById('inputContactName').value.trim();
+    const phone = document.getElementById('inputContactPhone').value.replace(/\D/g, '');
+    if (!name || phone.length < 8 || phone.length > 15) {
+      window.alert('Enter a contact name and a phone number with 8 to 15 digits.');
+      return;
+    }
+    if (allDemoContacts().some(contact => normalizeContactName(contact.name) === normalizeContactName(name) || contact.phone === phone)) {
+      window.alert('This contact name or number is already saved. Edit the existing demo contact first.');
+      return;
+    }
+    demoContacts[name] = { name, phone };
+    saveContacts();
+    addContactForm.reset();
+    renderContacts();
   });
 
   textInputForm.addEventListener('submit', (e) => {
@@ -132,7 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (btnConfirmCancel) {
     btnConfirmCancel.addEventListener('click', () => {
-      confirmPendingAction(false);
+      confirmPendingAction(false, true);
     });
   }
 
@@ -179,38 +242,57 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- Speech & User Input Flow ---
 
   function startListening() {
+    if (appState === 'listening') return;
     window.speechSynthesis?.cancel();
-    if (appState === 'listening') return; // Prevent duplicate sessions
     appState = 'listening';
 
     if (recognition) {
       try {
+        recognition.lang = languageLocales[selectedLanguage] || 'hi-IN';
         recognition.start();
-      } catch (e) {
-        try { recognition.stop(); } catch (_) {}
-        setTimeout(() => {
-          try { recognition.start(); } catch (_) {}
-        }, 200);
+      } catch (_) {
+        appState = 'idle';
+        voiceSessionActive = false;
+        setMicState('idle', 'Speech service is busy. Use text input or tap mic again.');
       }
     } else {
+      voiceSessionActive = false;
       setMicState('listening', 'Type karke bolein...');
       textInput.focus();
     }
   }
 
   function stopListening() {
+    voiceSessionActive = false;
+    recognitionRetryCount = 0;
+    speechGeneration++;
+    clearTimeout(recognitionRestartTimer);
+    window.speechSynthesis?.cancel();
     if (recognition) {
-      try { recognition.stop(); } catch (_) {}
+      try { recognition.abort(); } catch (_) {}
     }
     appState = 'idle';
     setMicState('idle', 'Mujhse Bolein...');
+  }
+
+  function pauseRecognition() {
+    if (recognition && appState === 'listening') {
+      try { recognition.stop(); } catch (_) {}
+    }
+  }
+
+  function scheduleRecognitionRestart(delay) {
+    clearTimeout(recognitionRestartTimer);
+    recognitionRestartTimer = setTimeout(() => {
+      if (voiceSessionActive && appState !== 'processing' && appState !== 'executing') startListening();
+    }, delay);
   }
 
   function processUserInput(rawText) {
     const cleaned = normalizeText(rawText);
     if (!cleaned) return;
 
-    stopListening();
+    pauseRecognition();
     appState = 'processing';
     setMicState('processing', 'Samajh raha hoon...');
     addChatMessage(rawText, true);
@@ -224,32 +306,33 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function normalizeText(text) {
     if (!text) return '';
-    return text
-      .trim()
-      .replace(/[।\?,!\."']/g, ' ') // Strips Hindi & English punctuation
-      .replace(/\s+/g, ' ');         // Normalizes whitespace
+    return text.normalize('NFKC').trim().replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ');
   }
-
   // --- Multilingual Intent Classification & Entity Extraction ---
 
   function handleIntentClassification(rawText, normalizedText) {
     const lower = normalizedText.toLowerCase();
-
-    // 0. Explicit Cancellation check (ONLY when user explicitly cancels/stops)
-    const isExplicitCancel = containsKeywords(lower, ['cancel', 'ruko', 'nahi chahiye', 'रद्द', 'रहने दो', 'रद्द करो', 'mat karo', 'mat kar']);
-    if (isExplicitCancel && pendingProposal) {
-      confirmPendingAction(false);
+    if (pendingProposal && window.ApnaSaharaConfirmation.classify(rawText) === 'CANCEL') {
+      confirmPendingAction(false, true);
       return;
     }
 
     // 1. Check Voice Confirmation state first if waiting for user decision
     if (pendingProposal) {
-      if (isPositiveConfirmation(lower)) {
-        confirmPendingAction(true);
+      if (pendingProposal.missingDetail === 'CONTACT_SUGGESTION' || pendingProposal.missingDetail === 'CONTACT_CHOICE') {
+        handleContactReply(rawText, lower);
         return;
       }
-      if (isNegativeConfirmation(lower)) {
-        confirmPendingAction(false);
+      if (pendingProposal.missingDetail === 'MESSAGE') {
+        updatePendingProposalWithMessage(rawText.trim());
+        return;
+      }
+      if (pendingProposal.action) {
+        const decision = window.ApnaSaharaConfirmation.classify(rawText);
+        if (decision === 'YES') confirmPendingAction(true);
+        else if (decision === 'NO') confirmPendingAction(false);
+        else if (decision === 'CANCEL') confirmPendingAction(false, true);
+        else askConfirmationAgain();
         return;
       }
 
@@ -280,6 +363,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return;
       }
+
+      askConfirmationAgain();
+      return;
     }
 
     // 2. Set Reminder Intent (Checked BEFORE WhatsApp & Call so "reminder laga do" never collides)
@@ -363,26 +449,9 @@ document.addEventListener('DOMContentLoaded', () => {
         pendingProposal = {
           intent: 'WHATSAPP_MESSAGE',
           missingDetail: 'RECIPIENT',
-          message: message || 'hello'
+          message: message || ''
         };
         const askMsg = 'Aap kisko WhatsApp message bhejna chahte hain? Contact ka naam batayein.';
-        addChatMessage(askMsg, false);
-        speakResponse(askMsg, () => {
-          autoStartMicForConfirmation();
-        });
-        return;
-      }
-
-      // Handle missing message body
-      if (!message) {
-        const resolvedContact = resolveContact(recipient);
-        pendingProposal = {
-          intent: 'WHATSAPP_MESSAGE',
-          missingDetail: 'MESSAGE',
-          recipientName: recipient,
-          resolvedContact: resolvedContact
-        };
-        const askMsg = `${resolvedContact.name} ko kya message bhejna hai? Kripya message batayein.`;
         addChatMessage(askMsg, false);
         speakResponse(askMsg, () => {
           autoStartMicForConfirmation();
@@ -474,22 +543,82 @@ document.addEventListener('DOMContentLoaded', () => {
   function updatePendingProposalWithRecipient(recipient) {
     if (!pendingProposal) return;
     const intent = pendingProposal.intent;
-    const message = pendingProposal.message || 'hello';
+    const message = pendingProposal.message || '';
     pendingProposal = null;
-
-    if (intent === 'WHATSAPP_MESSAGE') {
-      createWhatsAppProposal(recipient, message);
-    } else if (intent === 'CALL') {
-      createCallProposal(recipient);
-    }
+    if (intent === 'WHATSAPP_MESSAGE') createWhatsAppProposal(recipient, message);
+    else if (intent === 'CALL') createCallProposal(recipient);
   }
 
   function updatePendingProposalWithMessage(messageBody) {
     if (!pendingProposal) return;
-    const recipient = pendingProposal.recipientName || 'मम्मी';
+    const recipient = pendingProposal.recipientName || '';
+    const resolvedContact = pendingProposal.resolvedContact || null;
     pendingProposal = null;
+    createWhatsAppProposal(recipient, messageBody, resolvedContact);
+  }
 
-    createWhatsAppProposal(recipient, messageBody);
+  function promptContactClarification(proposal, message) {
+    pendingProposal = proposal;
+    confirmCard.classList.add('hidden');
+    appState = 'awaiting_confirmation';
+    addChatMessage(message, false);
+    speakResponse(message, autoStartMicForConfirmation);
+  }
+
+  function askContactResolution(intent, recipient, message, resolution) {
+    const candidates = allDemoContacts();
+    if (resolution.kind === 'CLOSE') {
+      const suggestion = resolution.contact;
+      const prompt = `Did you mean ${suggestion.name}? Say Yes or No.`;
+      promptContactClarification({ intent, missingDetail: 'CONTACT_SUGGESTION', recipientName: recipient, message, suggestedContact: suggestion, contactCandidates: candidates }, prompt);
+      return;
+    }
+    if (resolution.kind === 'AMBIGUOUS') {
+      const choices = resolution.candidates.map(item => item.name).join(', ');
+      promptContactClarification({ intent, missingDetail: 'CONTACT_CHOICE', recipientName: recipient, message, contactCandidates: resolution.candidates }, `More than one contact matches: ${choices}. Please say the exact saved name.`);
+      return;
+    }
+    const prompt = candidates.length
+      ? `I could not match ${recipient}. Please say the exact saved contact name, or say Cancel.`
+      : 'No demo contacts with phone numbers are saved. Add a contact in the Contacts panel, then try again.';
+    promptContactClarification({ intent, missingDetail: 'CONTACT_CHOICE', recipientName: recipient, message, contactCandidates: candidates }, prompt);
+  }
+
+  function handleContactReply(rawText, lower) {
+    const proposal = pendingProposal;
+    if (!proposal) return;
+    const decision = window.ApnaSaharaConfirmation.classify(rawText);
+    if (proposal.missingDetail === 'CONTACT_SUGGESTION' && decision === 'YES') {
+      pendingProposal = null;
+      if (proposal.intent === 'CALL') createCallProposal(proposal.suggestedContact.name, proposal.suggestedContact);
+      else createWhatsAppProposal(proposal.suggestedContact.name, proposal.message, proposal.suggestedContact);
+      return;
+    }
+    if (proposal.missingDetail === 'CONTACT_SUGGESTION' && decision === 'NO') {
+      const choices = (proposal.contactCandidates || []).map(item => item.name).join(', ');
+      promptContactClarification(
+        { ...proposal, missingDetail: 'CONTACT_CHOICE', suggestedContact: null },
+        choices ? `Okay. Which saved contact did you mean: ${choices}? Say the exact name.` : 'Okay. Please say the exact saved contact name, or Cancel.'
+      );
+      return;
+    }
+    const resolution = resolveContact(rawText, proposal.contactCandidates || [], true);
+    if (resolution.kind === 'EXACT' || resolution.kind === 'HIGH') {
+      pendingProposal = null;
+      if (proposal.intent === 'CALL') createCallProposal(resolution.contact.name, resolution.contact);
+      else createWhatsAppProposal(resolution.contact.name, proposal.message, resolution.contact);
+    } else if (resolution.kind === 'CLOSE') {
+      const suggestion = resolution.contact;
+      promptContactClarification(
+        { ...proposal, missingDetail: 'CONTACT_SUGGESTION', suggestedContact: suggestion },
+        `Did you mean ${suggestion.name}? Say Yes or No.`
+      );
+    } else if (resolution.kind === 'AMBIGUOUS') {
+      const choices = resolution.candidates.map(item => item.name).join(', ');
+      promptContactClarification({ ...proposal, contactCandidates: resolution.candidates }, `More than one contact matches: ${choices}. Please say the exact saved name.`);
+    } else {
+      promptContactClarification(proposal, 'I could not match that name. Please say a saved contact name clearly, or say Cancel.');
+    }
   }
 
   function finalizeReminderTime(title, timeStr) {
@@ -499,11 +628,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function finalizeReminderProposal(title, timeStr) {
     const prompt = `Kya main "${title}" (${timeStr}) ka reminder set kar doon? Haan ya Nahi bolein.`;
-
     pendingProposal = {
-      intent: 'REMINDER',
-      title: title,
-      time: timeStr,
+      intent: 'REMINDER', title, time: timeStr,
       action: () => {
         saveReminder(title, timeStr);
         const confirmMsg = `"${title}" (${timeStr}) ka browser reminder set kar diya gaya hai.`;
@@ -511,86 +637,115 @@ document.addEventListener('DOMContentLoaded', () => {
         speakResponse(confirmMsg);
       }
     };
-
     showConfirmation(prompt);
-    speakResponse(prompt, () => {
-      autoStartMicForConfirmation();
-    });
+    speakResponse(prompt, autoStartMicForConfirmation);
   }
 
-  function createWhatsAppProposal(recipient, messageBody) {
-    const resolvedContact = resolveContact(recipient);
-    console.log(`[ApnaSahara Log] Transcript Recipient: "${recipient}" | Resolved Contact: "${resolvedContact.name}" | Phone: "${resolvedContact.phone}"`);
-
-    const prompt = `Kya aap ${resolvedContact.name} ko WhatsApp par "${messageBody}" bhejna chahte hain? Haan ya Nahi bolein.`;
-
+  function createWhatsAppProposal(recipient, messageBody, matchedContact = null) {
+    let resolvedContact = matchedContact;
+    if (!resolvedContact) {
+      const resolution = resolveContact(recipient);
+      if (resolution.kind === 'EXACT' || resolution.kind === 'HIGH') resolvedContact = resolution.contact;
+      else {
+        askContactResolution('WHATSAPP_MESSAGE', recipient, messageBody || '', resolution);
+        return;
+      }
+    }
+    if (!messageBody || !messageBody.trim()) {
+      const prompt = `What message should I prefill for ${resolvedContact.name}?`;
+      promptContactClarification({ intent: 'WHATSAPP_MESSAGE', missingDetail: 'MESSAGE', recipientName: resolvedContact.name, resolvedContact }, prompt);
+      return;
+    }
+    const prompt = `Should I open WhatsApp for ${resolvedContact.name} with this message: "${messageBody}"? Say Yes or No. You will press Send yourself.`;
     pendingProposal = {
-      intent: 'WHATSAPP_MESSAGE',
-      recipient: resolvedContact.name,
-      message: messageBody,
-      phone: resolvedContact.phone,
+      intent: 'WHATSAPP_MESSAGE', recipient: resolvedContact.name,
+      message: messageBody, phone: resolvedContact.phone,
       action: () => {
         appState = 'executing';
-        let waUrl = '';
-        let confirmMsg = '';
-
-        if (resolvedContact.phone) {
-          const encodedMsg = encodeURIComponent(messageBody);
-          waUrl = `https://wa.me/${resolvedContact.phone}?text=${encodedMsg}`;
-          confirmMsg = `WhatsApp khol diya gaya hai for ${resolvedContact.name} (+${resolvedContact.phone}). Message pre-filled hai. Send button dabayein.`;
-          window.open(waUrl, '_blank');
-        } else {
-          confirmMsg = `${resolvedContact.name} ka phone number saved nahi hai. Please contact number add karein.`;
+        const waUrl = `https://wa.me/${resolvedContact.phone}?text=${encodeURIComponent(messageBody)}`;
+        const confirmMsg = `Opening WhatsApp for ${resolvedContact.name}. The message is prefilled; press Send yourself.`;
+        const opened = window.open(waUrl, '_blank', 'noopener');
+        const bubble = addChatMessage(confirmMsg, false);
+        if (!opened) {
+          const link = document.createElement('a');
+          link.href = waUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = 'Open WhatsApp chat';
+          bubble.appendChild(document.createElement('br'));
+          bubble.appendChild(link);
         }
+        speakResponse(confirmMsg);
+        appState = 'idle';
+      }
+    };
+    showConfirmation(prompt);
+    speakResponse(prompt, autoStartMicForConfirmation);
+  }
 
+  function createCallProposal(recipient, matchedContact = null) {
+    let resolvedContact = matchedContact;
+    if (!resolvedContact) {
+      const resolution = resolveContact(recipient);
+      if (resolution.kind === 'EXACT' || resolution.kind === 'HIGH') resolvedContact = resolution.contact;
+      else {
+        askContactResolution('CALL', recipient, '', resolution);
+        return;
+      }
+    }
+    const prompt = `Do you want to open the dialer to call ${resolvedContact.name}? Say Yes or No.`;
+    pendingProposal = {
+      intent: 'CALL', recipient: resolvedContact.name, phone: resolvedContact.phone,
+      action: () => {
+        appState = 'executing';
+        const confirmMsg = `Opening the dialer for ${resolvedContact.name}.`;
+        window.location.href = `tel:${resolvedContact.phone}`;
         addChatMessage(confirmMsg, false);
         speakResponse(confirmMsg);
         appState = 'idle';
       }
     };
-
     showConfirmation(prompt);
-    speakResponse(prompt, () => {
-      autoStartMicForConfirmation();
-    });
+    speakResponse(prompt, autoStartMicForConfirmation);
   }
 
-  function createCallProposal(recipient) {
-    const resolvedContact = resolveContact(recipient);
-    console.log(`[ApnaSahara Log] Call Recipient: "${recipient}" | Resolved Contact: "${resolvedContact.name}" | Phone: "${resolvedContact.phone}"`);
+  function showConfirmation(prompt) {
+    confirmPrompt.textContent = prompt;
+    confirmCard.classList.remove('hidden');
+    appState = 'awaiting_confirmation';
+    setMicState('processing', 'Please confirm by voice or button.');
+  }
 
-    const prompt = `Kya aap ${resolvedContact.name} ko call karna chahte hain? Haan ya Nahi bolein.`;
+  function confirmPendingAction(confirmed, wasCancelled = false) {
+    const proposal = pendingProposal;
+    if (!proposal) return;
+    pendingProposal = null;
+    confirmCard.classList.add('hidden');
+    if (confirmed && typeof proposal.action === 'function') {
+      appState = 'executing';
+      proposal.action();
+      setMicState('processing', 'Speaking response...');
+      return;
+    }
+    appState = 'idle';
+    const response = confirmed
+      ? 'This action is missing required details and was not performed.'
+      : wasCancelled ? 'Cancelled. I will not continue that action.' : 'No problem. I will not do that.';
+    addChatMessage(response, false);
+    speakResponse(response);
+    setMicState('idle', 'Mujhse Bolein...');
+  }
 
-    pendingProposal = {
-      intent: 'CALL',
-      recipient: resolvedContact.name,
-      phone: resolvedContact.phone,
-      action: () => {
-        appState = 'executing';
-        let confirmMsg = '';
-        if (resolvedContact.phone) {
-          window.location.href = `tel:+${resolvedContact.phone}`;
-          confirmMsg = `${resolvedContact.name} (+${resolvedContact.phone}) ko call karne ke liye dialer khol diya gaya hai.`;
-        } else {
-          window.location.href = 'tel:';
-          confirmMsg = `${resolvedContact.name} ka phone number saved nahi hai.`;
-        }
-        addChatMessage(confirmMsg, false);
-        speakResponse(confirmMsg);
-        appState = 'idle';
-      }
-    };
-
-    showConfirmation(prompt);
-    speakResponse(prompt, () => {
-      autoStartMicForConfirmation();
-    });
+  function askConfirmationAgain() {
+    const prompt = 'I did not understand. Please answer Yes or No, or say Cancel.';
+    addChatMessage(prompt, false);
+    speakResponse(prompt, autoStartMicForConfirmation);
   }
 
   // --- Automatic Microphone Activation for Confirmation ---
 
   function autoStartMicForConfirmation() {
-    if (pendingProposal && appState !== 'listening') {
+    if (pendingProposal && voiceSessionActive && appState !== 'listening') {
       startListening();
     }
   }
@@ -599,20 +754,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function containsKeywords(text, keywords) {
     return keywords.some(kw => text.includes(kw));
-  }
-
-  function isPositiveConfirmation(text) {
-    return containsKeywords(text, [
-      'haan', 'ha', 'yes', 'yeah', 'yep', 'ok', 'okay', 'confirm', 'kar do', 'bhej do',
-      'हाँ', 'हां', 'ठीक है', 'जी', 'बिल्कुल', 'कर दो', 'भेज दो', 'सही'
-    ]);
-  }
-
-  function isNegativeConfirmation(text) {
-    return containsKeywords(text, [
-      'nahi', 'no', 'mat', 'cancel', 'ruko', 'rehne do', 'never',
-      'नहीं', 'ना', 'मत', 'रद्द', 'रहने दो', 'रुको'
-    ]);
   }
 
   function extractRecipientAndMessage(rawText, normalizedText) {
@@ -761,39 +902,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- Strict Alias Resolution for "Mumma / मम्मा" (Mother) vs "Mama / मामा" (Uncle) ---
 
-  function resolveContact(recipientName) {
-    if (!recipientName) return { name: 'मम्मी / मम्मा (Mummy)', phone: null, isKnown: false };
+  const contactMatcher = window.ApnaSaharaContactMatcher;
 
-    const key = recipientName.trim().toLowerCase();
-
-    // Exact Alias Lists
-    const mummaAliases = ['mumma', 'mummy', 'mom', 'mamma', 'मम्मा', 'मम्मी', 'मां', 'माँ', 'माताजी'];
-    const mamaAliases = ['mama', 'mamaji', 'mamu', 'मामा', 'मामाजी'];
-    const papaAliases = ['papa', 'dad', 'daddy', 'पापा', 'पिताजी', 'father'];
-
-    if (mummaAliases.includes(key)) {
-      return { name: 'मम्मी / मम्मा (Mummy)', phone: demoContacts['mumma']?.phone || demoContacts['mummy']?.phone || null, isKnown: true };
-    }
-    if (mamaAliases.includes(key)) {
-      return { name: 'मामा (Mama)', phone: demoContacts['mama']?.phone || demoContacts['मामा']?.phone || null, isKnown: true };
-    }
-    if (papaAliases.includes(key)) {
-      return { name: 'पापा (Papa)', phone: demoContacts['papa']?.phone || demoContacts['पापा']?.phone || null, isKnown: true };
-    }
-
-    if (demoContacts[key]) {
-      return { name: demoContacts[key].name, phone: demoContacts[key].phone, isKnown: true };
-    }
-
-    for (const k in demoContacts) {
-      if (k.toLowerCase() === key) {
-        return { name: demoContacts[k].name, phone: demoContacts[k].phone, isKnown: true };
-      }
-    }
-
-    return { name: recipientName, phone: null, isKnown: false };
+  function normalizeContactName(value) {
+    return contactMatcher.normalize(value);
   }
 
+  function allDemoContacts() {
+    const records = new Map();
+    Object.entries(demoContacts || {}).forEach(([key, value]) => {
+      if (!value || typeof value !== 'object') return;
+      const phone = String(value.phone || '').replace(/\D/g, '');
+      if (phone.length < 8 || phone.length > 15) return;
+      const name = String(value.name || key).trim();
+      const recordId = String(key);
+      records.set(recordId, { recordId, name, names: [name], phone });
+    });
+    return Array.from(records.values());
+  }
+
+  function resolveContact(recipientName, restrictedCandidates = allDemoContacts(), preferExact = false) {
+    return contactMatcher.resolve(recipientName, restrictedCandidates, preferExact);
+  }
+  function getStoredContacts() {
+    try {
+      const data = localStorage.getItem('apna_sahara_web_contacts');
+      return data ? JSON.parse(data) : {};
+    } catch (_) {
+      return {};
+    }
+  }
   function extractReminderTitle(rawText, normalizedText) {
     const lower = normalizedText.toLowerCase();
     if (lower.includes('dawai') || lower.includes('dawa') || lower.includes('medicine') || lower.includes('दवाई') || lower.includes('दवा') || lower.includes('गोली')) {
@@ -805,44 +943,29 @@ document.addEventListener('DOMContentLoaded', () => {
     return 'General Reminder';
   }
 
-  function getStoredContacts() {
-    try {
-      const data = localStorage.getItem('apna_sahara_web_contacts');
-      if (data) {
-        const parsed = JSON.parse(data);
-        if (!parsed['mummy'] && !parsed['मम्मी'] && !parsed['mumma'] && !parsed['मम्मा']) {
-          parsed['mumma'] = { name: 'मम्मी / मम्मा (Mummy)', phone: null };
-          parsed['mummy'] = { name: 'मम्मी / मम्मा (Mummy)', phone: null };
-        }
-        if (!parsed['mama'] && !parsed['मामा']) {
-          parsed['mama'] = { name: 'मामा (Mama)', phone: null };
-          parsed['मामा'] = { name: 'मामा (Mama)', phone: null };
-        }
-        if (!parsed['papa'] && !parsed['पापा']) {
-          parsed['papa'] = { name: 'पापा (Papa)', phone: null };
-          parsed['पापा'] = { name: 'पापा (Papa)', phone: null };
-        }
-        return parsed;
-      }
-      return {
-        'mumma': { name: 'मम्मी / मम्मा (Mummy)', phone: null },
-        'mummy': { name: 'मम्मी / मम्मा (Mummy)', phone: null },
-        'mama': { name: 'मामा (Mama)', phone: null },
-        'मामा': { name: 'मामा (Mama)', phone: null },
-        'papa': { name: 'पापा (Papa)', phone: null },
-        'पापा': { name: 'पापा (Papa)', phone: null }
-      };
-    } catch (e) {
-      return {
-        'mumma': { name: 'मम्मी / मम्मा (Mummy)', phone: null },
-        'mama': { name: 'मामा (Mama)', phone: null },
-        'papa': { name: 'पापा (Papa)', phone: null }
-      };
-    }
-  }
-
   function saveContacts() {
     localStorage.setItem('apna_sahara_web_contacts', JSON.stringify(demoContacts));
+  }
+
+  function renderContacts() {
+    const contacts = allDemoContacts();
+    contactCount.textContent = String(contacts.length);
+    contactsList.replaceChildren();
+    if (!contacts.length) {
+      const empty = document.createElement('p');
+      empty.className = 'card-desc';
+      empty.textContent = 'No contacts with phone numbers saved in this browser yet.';
+      contactsList.appendChild(empty);
+      return;
+    }
+    contacts.forEach(contact => {
+      const item = document.createElement('div');
+      item.className = 'contact-item';
+      const label = document.createElement('span');
+      label.textContent = `${contact.name} • ${contact.phone}`;
+      item.appendChild(label);
+      contactsList.appendChild(item);
+    });
   }
 
   function getSavedReminders() {
@@ -901,7 +1024,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const currentMins = now.getMinutes();
       const suffix = currentHours >= 12 ? 'PM' : 'AM';
       const displayHours = currentHours % 12 || 12;
-      const formattedHour = displayHours < 10 ? `0${formattedHour}` : `${formattedHour}`;
+      const formattedHour = displayHours < 10 ? `0${displayHours}` : `${displayHours}`;
       const formattedMins = currentMins < 10 ? `0${currentMins}` : `${currentMins}`;
       const timeNowStr = `${formattedHour}:${formattedMins} ${suffix}`;
 
@@ -928,28 +1051,36 @@ document.addEventListener('DOMContentLoaded', () => {
     div.innerHTML = `${escapeHtml(text)} <span class="chat-time">${timeStr}</span>`;
     chatHistory.appendChild(div);
     chatSection.scrollTop = chatSection.scrollHeight;
+    return div;
   }
 
   function setMicState(state, text) {
     micButton.className = `mic-button ${state}`;
     statusPill.className = `status-pill ${state}`;
     statusText.textContent = text;
+    stopVoiceButton.hidden = !voiceSessionActive;
+    micButton.setAttribute('aria-label', voiceSessionActive ? 'Stop voice conversation' : 'Start voice conversation');
   }
 
   function speakResponse(text, onEndCallback) {
+    const generation = ++speechGeneration;
+    let finished = false;
+    const finish = () => {
+      if (finished || generation !== speechGeneration) return;
+      finished = true;
+      onEndCallback?.();
+      if (voiceSessionActive) scheduleRecognitionRestart(350);
+    };
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'hi-IN';
+      utterance.lang = languageLocales[selectedLanguage] || 'hi-IN';
       utterance.rate = 0.9;
-      if (onEndCallback) {
-        utterance.onend = () => {
-          onEndCallback();
-        };
-      }
+      utterance.onend = finish;
+      utterance.onerror = finish;
       window.speechSynthesis.speak(utterance);
-    } else if (onEndCallback) {
-      setTimeout(onEndCallback, 1500);
+    } else {
+      setTimeout(finish, 300);
     }
   }
 

@@ -35,7 +35,7 @@ class NotificationService:
                 # device token.  Here we treat it as one for the happy path
                 # and silently skip failures (e.g. when Firebase is not
                 # configured).
-                firebase_service.send_push_notification(
+                message_id = firebase_service.send_push_notification(
                     token=contact,
                     title=title,
                     body=message,
@@ -46,18 +46,11 @@ class NotificationService:
                         "longitude": str(alert.get("longitude", "")),
                     },
                 )
-                notified.append(contact)
+                if message_id:
+                    notified.append(contact)
             except Exception as exc:
-                logger.error("Failed to notify contact %s: %s", contact, exc)
-
-        # If Firebase is unavailable, we still mark contacts as "notified"
-        # so the API flow continues.
-        if not notified:
-            notified = contacts
-            logger.info(
-                "Firebase messaging unavailable – marking %d contacts as notified (simulated).",
-                len(notified),
-            )
+                # Contact values may be phone numbers or FCM tokens; keep them out of logs.
+                logger.error("Failed to send an emergency push notification: %s", exc)
 
         return notified
 

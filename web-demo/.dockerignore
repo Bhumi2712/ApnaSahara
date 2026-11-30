@@ -1,0 +1,10 @@
+.env
+.env.*
+.git/
+node_modules/
+tests/
+coverage/
+build/
+dist/
+*.log
+*.hprof

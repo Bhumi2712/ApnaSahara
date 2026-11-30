@@ -120,11 +120,15 @@ class AIService:
         entities = self.extract_entities(text, intent)
         response_text = self.generate_response(intent, entities, lang)
 
+        response_text = self.action_proposal_response(intent, entities, lang) or response_text
+
         # Build action payload
         action = self._build_action(intent, entities)
 
         # Determine whether we need user confirmation
-        requires_confirmation = intent in {"MAKE_CALL", "SEND_MESSAGE", "EMERGENCY"}
+        requires_confirmation = intent in {
+            "MAKE_CALL", "SEND_MESSAGE", "OPEN_APP", "SET_REMINDER", "EMERGENCY"
+        }
 
         return {
             "intent": intent,
@@ -134,6 +138,48 @@ class AIService:
             "confidence": confidence,
             "requires_confirmation": requires_confirmation,
         }
+
+    @staticmethod
+    def action_proposal_response(intent: str, entities: dict, language: str, confirmed: bool = False) -> Optional[str]:
+        """Describe proposed actions without claiming this API executed them."""
+        is_hindi = language == "hi"
+        is_hinglish = language == "hinglish"
+        if intent not in {"MAKE_CALL", "SEND_MESSAGE", "OPEN_APP", "SET_REMINDER", "EMERGENCY"}:
+            return None
+
+        if confirmed:
+            if is_hindi:
+                return "पुष्टि मिली, लेकिन यह API फ़ोन पर कार्रवाई नहीं करती। इसे Android ऐप में पूरा करें।"
+            return "Confirmation received, but this API does not execute device actions. Complete it in the Android app."
+
+        responses = {
+            "MAKE_CALL": (
+                "Call request pehchana. Yeh API call nahi karti; Android app mein recipient confirm karein."
+                if is_hinglish else "मैंने कॉल का अनुरोध पहचाना। यह API कॉल नहीं करती; Android ऐप में व्यक्ति की पुष्टि करें।"
+                if is_hindi else "I recognized a call request. No call was placed by this API; confirm the recipient in the Android app."
+            ),
+            "SEND_MESSAGE": (
+                "Message request pehchana. Yeh API message nahi bhejti; recipient confirm karke app handoff use karein."
+                if is_hinglish else "मैंने संदेश का अनुरोध पहचाना। यह API संदेश नहीं भेजती; ऐप में व्यक्ति की पुष्टि करें।"
+                if is_hindi else "I recognized a message request. This API does not send messages; confirm the recipient and use the app handoff."
+            ),
+            "OPEN_APP": (
+                "App kholne ka request pehchana. Yeh API phone par app nahi kholti; Android app mein confirm karein."
+                if is_hinglish else "ऐप खोलने का अनुरोध पहचाना। यह API फ़ोन पर ऐप नहीं खोलती; Android ऐप में पुष्टि करें।"
+                if is_hindi else "I recognized an app-opening request. This API cannot open phone apps; confirm in the Android app."
+            ),
+            "SET_REMINDER": (
+                "Reminder request pehchana. Yeh API alarm save nahi karti; Android app mein date aur time confirm karein."
+                if is_hinglish else "रिमाइंडर का अनुरोध पहचाना। यह API अलार्म सेव नहीं करती; Android ऐप में तारीख़ और समय की पुष्टि करें।"
+                if is_hindi else "I recognized a reminder request. This API does not save alarms; confirm the date and time in the Android app."
+            ),
+            "EMERGENCY": (
+                "Emergency request pehchani. Is endpoint ne SOS nahi bheja; confirmed Android SOS flow use karein."
+                if is_hinglish else "आपातकालीन अनुरोध पहचाना। इस API ने SOS नहीं भेजा; Android ऐप में पुष्टि करके SOS शुरू करें।"
+                if is_hindi else "I recognized an emergency request. This voice endpoint did not send an SOS alert; use the confirmed Android SOS flow."
+            ),
+        }
+        return responses[intent]
 
     # ------------------------------------------------------------------
     # Language detection

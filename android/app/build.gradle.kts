@@ -6,6 +6,18 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val configuredApiBaseUrl = providers.gradleProperty("APNASAHARA_API_BASE_URL")
+    .orElse(providers.environmentVariable("APNASAHARA_API_BASE_URL"))
+    .orElse("http://10.0.2.2:8000/api/")
+    .get()
+require(configuredApiBaseUrl.startsWith("https://") || configuredApiBaseUrl.startsWith("http://")) {
+    "APNASAHARA_API_BASE_URL must be an absolute HTTP(S) URL."
+}
+require(configuredApiBaseUrl.endsWith("/")) {
+    "APNASAHARA_API_BASE_URL must end with '/'."
+}
+val escapedApiBaseUrl = configuredApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
 android {
     namespace = "com.apnasahara.app"
     compileSdk = 34
@@ -16,6 +28,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+        buildConfigField("String", "API_BASE_URL", "\"$escapedApiBaseUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

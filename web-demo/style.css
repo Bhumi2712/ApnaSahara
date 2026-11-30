@@ -64,6 +64,33 @@ body {
   border: 2px solid var(--navy-primary);
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.language-picker {
+  color: #FFFFFF;
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.language-picker select {
+  min-height: 44px;
+  max-width: 170px;
+  border: 2px solid #60A5FA;
+  border-radius: 10px;
+  padding: 6px 8px;
+  color: #FFFFFF;
+  background: var(--navy-primary);
+  font: inherit;
+}
+
 .app-title {
   font-size: 26px;
   font-weight: 800;
@@ -173,6 +200,14 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.contact-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid #E2E8F0;
+  color: var(--text-dark);
+  font-size: 16px;
+  overflow-wrap: anywhere;
 }
 
 .contact-row {
@@ -364,6 +399,25 @@ body {
 
 .mic-wrapper {
   position: relative;
+}
+
+.voice-stop-button {
+  min-height: 46px;
+  border: 2px solid var(--emergency-red);
+  border-radius: 12px;
+  padding: 8px 18px;
+  color: var(--emergency-red);
+  background: #FFFFFF;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.demo-capability-note {
+  max-width: 460px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .mic-button {
@@ -719,5 +773,21 @@ body {
   }
   .add-contact-form {
     flex-direction: column;
+  }
+  .header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .language-picker {
+    flex: 1;
+  }
+  .language-picker select {
+    max-width: 100%;
+    width: 100%;
   }
 }

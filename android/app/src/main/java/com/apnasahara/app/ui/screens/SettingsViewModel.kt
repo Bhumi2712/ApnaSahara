@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -28,15 +29,42 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val _isSaved = MutableStateFlow(false)
     val isSaved: StateFlow<Boolean> = _isSaved.asStateFlow()
 
+    private val _ttsVoiceAvailable = MutableStateFlow<Boolean?>(null)
+    val ttsVoiceAvailable: StateFlow<Boolean?> = _ttsVoiceAvailable.asStateFlow()
+
     init {
-        ttsService.init()
+        ttsService.init { ready ->
+            if (!ready) {
+                _ttsVoiceAvailable.value = false
+            } else {
+                viewModelScope.launch {
+                    val language = userPreferencesRepository.getPreferences().language
+                    ttsService.setLanguage(language)
+                    _ttsVoiceAvailable.value = ttsService.isLanguageAvailable(language)
+                }
+            }
+        }
+        viewModelScope.launch {
+            userPreferencesRepository.userPreferencesFlow.collect { preferences ->
+                if (ttsService.isReady) {
+                    ttsService.setLanguage(preferences.language)
+                    _ttsVoiceAvailable.value = ttsService.isLanguageAvailable(preferences.language)
+                }
+            }
+        }
     }
 
-    fun updateLanguage(language: String) {
+    fun updateLanguage(language: String, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch {
             userPreferencesRepository.updateLanguage(language)
             ttsService.setLanguage(language)
+            _ttsVoiceAvailable.value = if (ttsService.isReady) {
+                ttsService.isLanguageAvailable(language)
+            } else {
+                null
+            }
             _isSaved.value = true
+            onSaved?.invoke()
         }
     }
 

@@ -1,6 +1,6 @@
 # ApnaSahara Test Cases
 
-Comprehensive manual, integration, and automated QA test matrix covering multilingual voice commands (**Hindi, English, Hinglish**), Safety Pipeline confirmations, third-party integrations, reminders, Emergency SOS, Family Connect, and error handling.
+Manual QA checklist for intended platform behavior. These cases are not a record of tests already executed. Automated coverage is limited to the test files present in `android/app/src/test/`, `backend/tests/`, and `web-demo/tests/`; device/network outcomes require a real test environment.
 
 ---
 
@@ -99,7 +99,7 @@ Comprehensive manual, integration, and automated QA test matrix covering multili
 - **Expected Result**:
   - Intent classified as `CONFIRM`.
   - Proposal transitions `PENDING` → `CONFIRMED` → `EXECUTED`.
-  - Call intent is dispatched to `ActionExecutor`.
+  - After matching a unique contact and explicit confirmation, `HomeViewModel.executeAction` opens the phone call/dialer flow.
 
 ### `TC-S02`: Deny Pending Action (`"Nahi"` / `"Cancel"`)
 - **Preconditions**: `ActionProposal(intent=SEND_MESSAGE, status=PENDING)` is active.
@@ -160,7 +160,7 @@ Comprehensive manual, integration, and automated QA test matrix covering multili
 - **Preconditions**: At least one active emergency contact saved.
 - **Expected Result**:
   - Intent classified as `EMERGENCY_SOS` with high confidence.
-  - Immediately navigates to SOS countdown screen (5 seconds) with loud vibration/prompt and Cancel button.
+  - Shows a spoken SOS confirmation prompt and does not send SMS/API requests before the user explicitly confirms. After confirmation, the voice flow starts SOS directly; it is distinct from the SOS screen's button countdown.
 
 ### `TC-E02`: Cancel SOS Within 5-Second Countdown
 - **Preconditions**: SOS countdown at 3 seconds remaining.
@@ -174,9 +174,9 @@ Comprehensive manual, integration, and automated QA test matrix covering multili
 - **Preconditions**: SOS countdown reaches `0`; device location `(28.6139, 77.2090)`.
 - **Expected Result**:
   - `SOSForegroundService` starts.
-  - `POST /api/emergency/sos` returns `200 OK` with `alert_id`, `status = "active"`, `location_shared = true`.
+  - If backend is reachable, `POST /api/emergency/sos` returns an alert record. This confirms backend acceptance only, not family delivery.
   - Family dashboard `emergency_status` becomes `"sos"`.
-  - Notification payload includes Google Maps URL `https://maps.google.com/?q=28.6139,77.209`.
+  - The backend notification body includes a map link when a valid location is supplied. FCM delivery requires Firebase Admin configuration and valid registered device tokens.
 
 ### `TC-E04`: Family Caregiver Acknowledges SOS Alert
 - **Preconditions**: Active `alert_id` exists (`status = "active"`).
@@ -247,7 +247,7 @@ Comprehensive manual, integration, and automated QA test matrix covering multili
 - **Preconditions**: Backend server stopped or airplane mode enabled.
 - **Expected Result**:
   - Local `IntentClassifier` and Room database handle calls, reminders, and SOS countdown normally.
-  - SOS falls back to direct `SEND_SMS` / priority emergency dial rather than failing silently.
+  - SOS still attempts permitted SMS to saved contacts and reports when no delivery is confirmed. The current service does not automatically dial the priority contact.
 
 ### `TC-X04`: Invalid Auth Token & Non-Existent Resource Errors
 - **Steps**:

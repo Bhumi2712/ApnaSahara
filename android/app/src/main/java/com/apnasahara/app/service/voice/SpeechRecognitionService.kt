@@ -1,7 +1,9 @@
 package com.apnasahara.app.service.voice
 
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -23,17 +25,50 @@ class SpeechRecognitionService(
         return SpeechRecognizer.isRecognitionAvailable(context.applicationContext)
     }
 
+    /** Returns locale tags reported by the installed speech recognizer, when it exposes them. */
+    fun getSupportedLanguages(onResult: (Set<String>) -> Unit) {
+        val detailsIntent = RecognizerIntent.getVoiceDetailsIntent(context.applicationContext)
+        if (detailsIntent == null) {
+            onResult(emptySet())
+            return
+        }
+        try {
+            context.sendOrderedBroadcast(
+                detailsIntent,
+                null,
+                object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        onResult(
+                            intent?.getStringArrayListExtra(RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES)
+                                ?.map(String::lowercase)
+                                ?.toSet()
+                                .orEmpty()
+                        )
+                    }
+                },
+                mainHandler,
+                Activity.RESULT_OK,
+                null,
+                null
+            )
+        } catch (_: Exception) {
+            onResult(emptySet())
+        }
+    }
+
     fun startListening(
         language: String = "hi-IN",
         onResult: (String) -> Unit,
         onError: (String) -> Unit,
         onReadyForSpeech: (() -> Unit)? = null,
         onPartialResult: ((String) -> Unit)? = null,
-        onRmsChanged: ((Float) -> Unit)? = null
+        onRmsChanged: ((Float) -> Unit)? = null,
+        onErrorCode: ((Int) -> Unit)? = null
     ) {
         runOnMainThread {
             if (!isAvailable()) {
                 onError("Speech recognition is not available on this device.")
+                onErrorCode?.invoke(SpeechRecognizer.ERROR_CLIENT)
                 return@runOnMainThread
             }
 
@@ -62,17 +97,21 @@ class SpeechRecognitionService(
 
                 override fun onError(error: Int) {
                     isListening = false
+                    releaseRecognizer(recognizer)
                     onError(mapErrorMessage(error, language))
+                    onErrorCode?.invoke(error)
                 }
 
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val bestResult = matches?.firstOrNull()?.trim()
+                    releaseRecognizer(recognizer)
                     if (!bestResult.isNullOrEmpty()) {
                         onResult(bestResult)
                     } else {
                         onError(mapErrorMessage(SpeechRecognizer.ERROR_NO_MATCH, language))
+                        onErrorCode?.invoke(SpeechRecognizer.ERROR_NO_MATCH)
                     }
                 }
 
@@ -106,7 +145,9 @@ class SpeechRecognitionService(
                 recognizer.startListening(intent)
             } catch (e: Exception) {
                 isListening = false
+                releaseRecognizer(recognizer)
                 onError("Could not start listening: ${e.message ?: "Unknown error"}")
+                onErrorCode?.invoke(SpeechRecognizer.ERROR_CLIENT)
             }
         }
     }
@@ -114,20 +155,14 @@ class SpeechRecognitionService(
     fun stopListening() {
         runOnMainThread {
             isListening = false
-            try {
-                speechRecognizer?.stopListening()
-            } catch (_: Exception) {
-            }
+            cleanupRecognizer()
         }
     }
 
     fun cancel() {
         runOnMainThread {
             isListening = false
-            try {
-                speechRecognizer?.cancel()
-            } catch (_: Exception) {
-            }
+            cleanupRecognizer()
         }
     }
 
@@ -139,21 +174,31 @@ class SpeechRecognitionService(
 
     private fun cleanupRecognizer() {
         isListening = false
+        val recognizer = speechRecognizer
+        speechRecognizer = null
+        if (recognizer == null) return
         try {
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
+            recognizer.cancel()
         } catch (_: Exception) {
-        } finally {
-            speechRecognizer = null
+        }
+        try {
+            recognizer.destroy()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseRecognizer(recognizer: SpeechRecognizer) {
+        if (speechRecognizer !== recognizer) return
+        speechRecognizer = null
+        isListening = false
+        try {
+            recognizer.destroy()
+        } catch (_: Exception) {
         }
     }
 
     private fun resolveLanguageTag(language: String): String {
-        return when (language.lowercase()) {
-            "en", "en-in", "en-us", "english" -> "en-IN"
-            "hi", "hi-in", "hindi", "hinglish" -> "hi-IN"
-            else -> language
-        }
+        return VoiceLanguageSupport.speechLocale(language)
     }
 
     private fun mapErrorMessage(errorCode: Int, language: String): String {
