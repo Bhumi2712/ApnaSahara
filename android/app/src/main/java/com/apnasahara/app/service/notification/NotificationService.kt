@@ -15,6 +15,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.apnasahara.app.domain.model.ReminderType
+import com.apnasahara.app.domain.model.Reminder
+import com.apnasahara.app.ui.screens.AlarmRingingActivity
 
 class NotificationService(
     private val context: Context
@@ -65,6 +67,17 @@ class NotificationService(
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
+        val ringingChannel = NotificationChannel(
+            CHANNEL_RINGING,
+            "Ringing Reminders and Alarms",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Ongoing alarm-style ringing until a reminder is completed"
+            enableVibration(true)
+            setSound(null, null)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        }
+
         val generalChannel = NotificationChannel(
             CHANNEL_GENERAL,
             "General Updates",
@@ -74,8 +87,49 @@ class NotificationService(
         }
 
         notificationManager.createNotificationChannels(
-            listOf(reminderChannel, emergencyChannel, sosServiceChannel, generalChannel)
+            listOf(reminderChannel, emergencyChannel, sosServiceChannel, generalChannel, ringingChannel)
         )
+    }
+
+    fun buildRingingReminderNotification(reminder: Reminder): Notification {
+        createChannels()
+        val activityIntent = Intent(context, AlarmRingingActivity::class.java).apply {
+            putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminder.id)
+            putExtra(AlarmRingingActivity.EXTRA_REMINDER_TITLE, reminder.title)
+            putExtra(AlarmRingingActivity.EXTRA_REMINDER_KIND, reminder.kind.name)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val fullScreenIntent = PendingIntent.getActivity(
+            context,
+            reminder.id.toInt(),
+            activityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val doneIntent = serviceActionPendingIntent(reminder.id, ReminderRingingService.ACTION_DONE)
+        val snoozeIntent = serviceActionPendingIntent(reminder.id, ReminderRingingService.ACTION_SNOOZE)
+        val label = if (reminder.kind == com.apnasahara.app.domain.model.ReminderKind.ALARM) "Alarm" else "Reminder"
+
+        return NotificationCompat.Builder(context, CHANNEL_RINGING)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("$label: ${reminder.title}")
+            .setContentText("Reminder is ringing. Choose DONE or SNOOZE.")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(context, CHANNEL_RINGING)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setContentTitle("ApnaSahara reminder")
+                    .setContentText("Unlock your phone to view reminder details")
+                    .build()
+            )
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(fullScreenIntent, true)
+            .setContentIntent(fullScreenIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "DONE", doneIntent)
+            .addAction(android.R.drawable.ic_lock_idle_alarm, "SNOOZE 10 MIN", snoozeIntent)
+            .build()
     }
 
     fun showReminderNotification(
@@ -182,6 +236,20 @@ class NotificationService(
         )
     }
 
+    private fun serviceActionPendingIntent(reminderId: Long, action: String): PendingIntent {
+        val intent = Intent(context, ReminderRingingService::class.java).apply {
+            this.action = action
+            putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
+        }
+        val requestCode = reminderId.toInt() + if (action == ReminderRingingService.ACTION_DONE) 20_000 else 40_000
+        return PendingIntent.getForegroundService(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -193,10 +261,16 @@ class NotificationService(
         }
     }
 
+    fun canPostNotifications(): Boolean = hasNotificationPermission() && NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    fun canUseFullScreenIntent(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notificationManager.canUseFullScreenIntent()
+
     companion object {
         const val CHANNEL_REMINDERS = "apnasahara_reminders"
         const val CHANNEL_EMERGENCY = "apnasahara_emergency"
         const val CHANNEL_SOS_SERVICE = "apnasahara_sos_service"
+        const val CHANNEL_RINGING = "apnasahara_ringing_reminders_private_v2"
         const val CHANNEL_GENERAL = "apnasahara_general"
 
         const val REMINDER_NOTIFICATION_OFFSET = 1000

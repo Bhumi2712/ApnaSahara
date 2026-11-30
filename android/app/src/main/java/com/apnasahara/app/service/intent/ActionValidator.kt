@@ -110,6 +110,50 @@ class ActionValidator {
                         },
                         requiresConfirmation = true
                     )
+                } else if (proposal.parameters["reminder_date_known"] != "true") {
+                    ValidationResult(
+                        isValid = false,
+                        errorMessage = if (isEnglish) {
+                            "What date should I set it for? Say today, tomorrow, or a date such as 15 December."
+                        } else {
+                            "Kis din ke liye reminder chahiye? Aaj, kal, ya tareekh batayein."
+                        },
+                        requiresConfirmation = true
+                    )
+                } else if (proposal.parameters["reminder_time_needs_period"] == "true") {
+                    ValidationResult(
+                        isValid = false,
+                        errorMessage = if (isEnglish) {
+                            "Should I use AM or PM for that time?"
+                        } else {
+                            "Yeh samay subah (AM) hai ya shaam (PM)?"
+                        },
+                        requiresConfirmation = true
+                    )
+                } else if (proposal.parameters["reminder_time_known"] != "true" ||
+                    proposal.parameters["time_millis"].isNullOrBlank()
+                ) {
+                    ValidationResult(
+                        isValid = false,
+                        errorMessage = if (isEnglish) {
+                            "What time should I remind you?"
+                        } else {
+                            "Kis samay yaad dilana hai? Kripya samay batayein."
+                        },
+                        requiresConfirmation = true
+                    )
+                } else if (proposal.parameters["reminder_time_past"] == "true" ||
+                    (proposal.parameters["time_millis"]?.toLongOrNull() ?: 0L) <= System.currentTimeMillis()
+                ) {
+                    ValidationResult(
+                        isValid = false,
+                        errorMessage = if (isEnglish) {
+                            "That time has already passed. Please choose a future date and time."
+                        } else {
+                            "Yeh samay beet chuka hai. Kripya aage ki tareekh aur samay batayein."
+                        },
+                        requiresConfirmation = true
+                    )
                 } else {
                     ValidationResult(isValid = true, requiresConfirmation = requiresConfirm)
                 }

@@ -30,8 +30,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,41 +51,41 @@ import com.apnasahara.app.ui.components.ReminderType
 import com.apnasahara.app.ui.components.Saffron
 import com.apnasahara.app.ui.components.SuccessGreen
 import com.apnasahara.app.ui.components.Teal
+import com.apnasahara.app.domain.model.Reminder
+import com.apnasahara.app.domain.model.ReminderType as DomainReminderType
+import com.apnasahara.app.domain.model.RepeatType
+import com.apnasahara.app.domain.model.ReminderKind
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun RemindersScreen(
     navController: NavController,
+    viewModel: RemindersViewModel,
     modifier: Modifier = Modifier
 ) {
-    val reminders = remember {
-        mutableStateListOf(
-            ReminderItem(
-                id = "1",
-                title = "Subah ki Dawai",
-                description = "BP ki goli nashta ke baad",
-                type = ReminderType.DAWAI,
-                time = "08:00 AM",
-                date = "Aaj",
-                repeat = "Rozana"
-            ),
-            ReminderItem(
-                id = "2",
-                title = "Dr. Sharma Appointment",
-                description = "City Clinic mein checkup",
-                type = ReminderType.DOCTOR,
-                time = "11:30 AM",
-                date = "Kal",
-                repeat = "Ek Baar"
-            ),
-            ReminderItem(
-                id = "3",
-                title = "Shaam ki Walk",
-                description = "Park mein 20 minute tehelna",
-                type = ReminderType.ROZANA,
-                time = "05:30 PM",
-                date = "Aaj",
-                repeat = "Rozana"
-            )
+    val storedReminders by viewModel.reminders.collectAsState()
+    val reminders = storedReminders.map { reminder ->
+        ReminderItem(
+            id = reminder.id.toString(),
+            title = reminder.title,
+            description = reminder.description,
+            type = when (reminder.type) {
+                DomainReminderType.MEDICINE -> ReminderType.DAWAI
+                DomainReminderType.APPOINTMENT -> ReminderType.DOCTOR
+                DomainReminderType.DAILY_TASK -> ReminderType.ROZANA
+                DomainReminderType.CUSTOM -> ReminderType.CUSTOM
+            },
+            time = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(reminder.dateTime)),
+            date = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(reminder.dateTime)),
+            repeat = when (reminder.repeatType) {
+                RepeatType.ONCE -> "Ek Baar"
+                RepeatType.DAILY -> "Rozana"
+                RepeatType.WEEKLY -> "Har Hafte"
+            },
+            isCompleted = reminder.isCompleted,
+            kindLabel = if (reminder.kind == ReminderKind.ALARM) "Alarm" else "Normal Reminder"
         )
     }
 
@@ -245,10 +245,7 @@ fun RemindersScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val idx = reminders.indexOfFirst { it.id == reminder.id }
-                        if (idx >= 0) {
-                            reminders[idx] = reminder.copy(isCompleted = !reminder.isCompleted)
-                        }
+                        storedReminders.firstOrNull { it.id.toString() == reminder.id }?.let(viewModel::toggleCompleted)
                         selectedReminder = null
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -267,7 +264,7 @@ fun RemindersScreen(
             dismissButton = {
                 OutlinedButton(
                     onClick = {
-                        reminders.removeAll { it.id == reminder.id }
+                        storedReminders.firstOrNull { it.id.toString() == reminder.id }?.let(viewModel::deleteReminder)
                         selectedReminder = null
                     },
                     modifier = Modifier.height(50.dp)

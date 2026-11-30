@@ -13,6 +13,11 @@ enum class RepeatType {
     WEEKLY
 }
 
+enum class ReminderKind {
+    REMINDER,
+    ALARM
+}
+
 data class Reminder(
     val id: Long = 0,
     val title: String,
@@ -22,5 +27,8 @@ data class Reminder(
     val repeatType: RepeatType,
     val isCompleted: Boolean = false,
     val isActive: Boolean = true,
-    val createdAt: Long
+    val createdAt: Long,
+    val kind: ReminderKind = ReminderKind.REMINDER,
+    val isDue: Boolean = false,
+    val alarmSoundUri: String? = null
 )

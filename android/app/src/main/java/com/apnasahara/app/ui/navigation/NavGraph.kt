@@ -8,6 +8,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +77,9 @@ import com.apnasahara.app.R
 import com.apnasahara.app.ui.theme.EmergencyRed
 import com.apnasahara.app.ui.theme.SuccessGreen
 import com.apnasahara.app.ui.theme.White
+import com.apnasahara.app.ui.screens.AddReminderScreen
+import com.apnasahara.app.ui.screens.RemindersScreen
+import com.apnasahara.app.ui.screens.RemindersViewModel
 import com.apnasahara.app.util.Constants
 import com.apnasahara.app.util.dialPhoneNumber
 import com.apnasahara.app.util.hasAudioPermission
@@ -167,17 +171,17 @@ fun AppNavGraph(
             )
         }
 
-        composable(Screen.Reminders.route) {
-            RemindersDestination(
-                onAddReminder = { navController.navigate(Screen.AddReminder.route) }
-            )
+        composable(Screen.Reminders.route) { backStackEntry ->
+            val remindersViewModel: RemindersViewModel = viewModel(backStackEntry)
+            RemindersScreen(navController, remindersViewModel)
         }
 
         composable(Screen.AddReminder.route) {
-            AddReminderDestination(
-                onSaved = { navController.popBackStack() },
-                onBack = { navController.popBackStack() }
-            )
+            val remindersEntry = remember(navController) {
+                navController.getBackStackEntry(Screen.Reminders.route)
+            }
+            val remindersViewModel: RemindersViewModel = viewModel(remindersEntry)
+            AddReminderScreen(navController, remindersViewModel)
         }
 
         composable(Screen.EmergencyContacts.route) {

@@ -133,7 +133,9 @@ class VoiceCommandProcessorTest {
         assertEquals(RepeatType.DAILY.name, entities["repeat_type"])
         assertEquals("08:00", entities["time_display"])
         assertEquals("Morning Medicine (Dawai)", entities["reminder_title"])
-        assertNotNull(entities["time_millis"])
+        assertEquals("true", entities["reminder_time_known"])
+        assertFalse(entities.containsKey("time_millis"))
+        assertFalse(entities.containsKey("reminder_date_known"))
     }
 
     @Test
@@ -146,6 +148,47 @@ class VoiceCommandProcessorTest {
         assertEquals(ReminderType.APPOINTMENT.name, entities["reminder_type"])
         assertEquals("18:00", entities["time_display"])
         assertEquals("Doctor Appointment", entities["reminder_title"])
+        assertFalse(entities.containsKey("time_millis"))
+    }
+
+    @Test
+    fun `reminder parser requires missing date and time instead of inventing defaults`() {
+        val missingDate = processor.extractReminderDetails("Subah 8 baje dawai yaad dilao")
+        assertEquals("true", missingDate["reminder_time_known"])
+        assertFalse(missingDate.containsKey("reminder_date_known"))
+        assertFalse(missingDate.containsKey("time_millis"))
+
+        val missingTime = processor.extractReminderDetails("Kal medicine yaad dilana")
+        assertEquals("true", missingTime["reminder_date_known"])
+        assertFalse(missingTime.containsKey("reminder_time_known"))
+        assertFalse(missingTime.containsKey("time_millis"))
+    }
+
+    @Test
+    fun `reminder parser handles today tomorrow and explicit month date with time`() {
+        val tomorrow = processor.extractReminderDetails("Kal subah 8 baje medicine yaad dilana")
+        assertEquals("true", tomorrow["reminder_date_known"])
+        assertEquals("true", tomorrow["reminder_time_known"])
+        assertNotNull(tomorrow["time_millis"])
+        assertEquals("08:00", tomorrow["time_display"])
+
+        val todayAtNight = processor.extractReminderDetails("Aaj raat 10 baje dawa ka reminder")
+        assertEquals("true", todayAtNight["reminder_date_known"])
+        assertEquals("true", todayAtNight["reminder_time_known"])
+        assertEquals("22:00", todayAtNight["time_display"])
+
+        val explicitDate = processor.extractReminderDetails("15 December ko 5 baje doctor appointment yaad dilana")
+        assertEquals("true", explicitDate["reminder_date_known"])
+        assertEquals("true", explicitDate["reminder_time_needs_period"])
+        assertFalse(explicitDate.containsKey("time_millis"))
+    }
+
+    @Test
+    fun `reminder parser asks for AM PM when clock time is ambiguous`() {
+        val result = processor.extractReminderDetails("Kal 5 baje doctor appointment")
+        assertEquals("true", result["reminder_date_known"])
+        assertEquals("true", result["reminder_time_needs_period"])
+        assertFalse(result.containsKey("time_millis"))
     }
 
     @Test

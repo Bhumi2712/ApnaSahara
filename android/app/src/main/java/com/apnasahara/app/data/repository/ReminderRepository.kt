@@ -38,6 +38,14 @@ class ReminderRepository(
         return reminderDao.insert(reminder.toEntity())
     }
 
+    suspend fun hasActiveReminder(title: String, dateTime: Long): Boolean {
+        return reminderDao.hasActiveReminder(title, dateTime)
+    }
+
+    suspend fun insertReminderIfNoActiveDuplicate(reminder: Reminder): Long {
+        return reminderDao.insertIfNoActiveDuplicate(reminder.toEntity())
+    }
+
     suspend fun updateReminder(reminder: Reminder) {
         reminderDao.update(reminder.toEntity())
     }
@@ -48,8 +56,10 @@ class ReminderRepository(
 
     suspend fun markAsCompleted(id: Long, completed: Boolean = true) {
         val existing = reminderDao.getReminderById(id) ?: return
-        reminderDao.update(existing.copy(isCompleted = completed))
+        reminderDao.update(existing.copy(isCompleted = completed, isDue = if (completed) false else existing.isDue))
     }
+
+    suspend fun markAsDue(id: Long) = reminderDao.setDue(id, true)
 
     suspend fun setReminderActive(id: Long, isActive: Boolean) {
         val existing = reminderDao.getReminderById(id) ?: return
@@ -72,7 +82,11 @@ class ReminderRepository(
                 repeatType = parsedRepeat,
                 isCompleted = isCompleted,
                 isActive = isActive,
-                createdAt = createdAt
+                createdAt = createdAt,
+                kind = runCatching { com.apnasahara.app.domain.model.ReminderKind.valueOf(kind) }
+                    .getOrDefault(com.apnasahara.app.domain.model.ReminderKind.REMINDER),
+                isDue = isDue,
+                alarmSoundUri = alarmSoundUri
             )
         }
 
@@ -86,7 +100,10 @@ class ReminderRepository(
                 repeatType = repeatType.name,
                 isCompleted = isCompleted,
                 isActive = isActive,
-                createdAt = createdAt
+                createdAt = createdAt,
+                kind = kind.name,
+                isDue = isDue,
+                alarmSoundUri = alarmSoundUri
             )
         }
     }

@@ -24,6 +24,7 @@ import com.apnasahara.app.service.integration.ContactResolver
 import com.apnasahara.app.service.intent.ConversationManager
 import com.apnasahara.app.service.intent.ConversationState
 import com.apnasahara.app.service.notification.ReminderScheduler
+import com.apnasahara.app.service.notification.NotificationService
 import com.apnasahara.app.service.sos.SOSService
 import com.apnasahara.app.service.tts.TextToSpeechService
 import com.apnasahara.app.service.voice.SpeechRecognitionService
@@ -174,7 +175,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             _errorMessage.value = null
 
             val prefs = userPreferencesRepository.getPreferences()
-            val command = voiceCommandProcessor.processCommand(cleaned)
+            var command = voiceCommandProcessor.processCommand(cleaned)
+            val pendingReminder = conversationManager.pendingProposal
+                ?.takeIf { it.intent == UserIntent.SET_REMINDER }
+            if (pendingReminder != null && command.intent !in setOf(
+                    UserIntent.CONFIRM,
+                    UserIntent.DENY,
+                    UserIntent.CANCEL,
+                    UserIntent.REPEAT
+                )
+            ) {
+                val priorText = pendingReminder.parameters["reminder_source_text"].orEmpty()
+                val accumulatedText = "$priorText $cleaned".trim()
+                val updatedEntities = voiceCommandProcessor.extractReminderDetails(accumulatedText).toMutableMap()
+                updatedEntities["reminder_date_known"] = updatedEntities["reminder_date_known"] ?: "false"
+                updatedEntities["reminder_time_known"] = updatedEntities["reminder_time_known"] ?: "false"
+                updatedEntities["reminder_time_needs_period"] = updatedEntities["reminder_time_needs_period"] ?: "false"
+                updatedEntities["reminder_time_past"] = updatedEntities["reminder_time_past"] ?: "false"
+                pendingReminder.parameters["reminder_title"]?.let { updatedEntities["reminder_title"] = it }
+                command = command.copy(intent = UserIntent.SET_REMINDER, entities = updatedEntities)
+            }
             val msgLang = when (command.detectedLanguage) {
                 Language.ENGLISH -> "en"
                 else -> "hi"
@@ -349,21 +369,52 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     RepeatType.valueOf(proposal.parameters["repeat_type"] ?: RepeatType.ONCE.name)
                 }.getOrDefault(RepeatType.ONCE)
                 val dateTime = proposal.parameters["time_millis"]?.toLongOrNull()
-                    ?: (System.currentTimeMillis() + 3_600_000L)
-
-                val reminder = Reminder(
-                    title = title,
-                    description = proposal.description,
-                    type = type,
-                    dateTime = dateTime,
-                    repeatType = repeat,
-                    isCompleted = false,
-                    isActive = true,
-                    createdAt = System.currentTimeMillis()
-                )
-                val insertedId = reminderRepository.insertReminder(reminder)
-                reminderScheduler.scheduleReminder(reminder.copy(id = insertedId))
-                initialResponse
+                if (dateTime == null || dateTime <= System.currentTimeMillis()) {
+                    if (language == "en") {
+                        "Please provide a future date and time before I set this reminder."
+                    } else {
+                        "Reminder ke liye aage ki tareekh aur samay batayein."
+                    }
+                } else {
+                    try {
+                        val reminder = Reminder(
+                            title = title,
+                            description = proposal.description,
+                            type = type,
+                            dateTime = dateTime,
+                            repeatType = repeat,
+                            isCompleted = false,
+                            isActive = true,
+                            createdAt = System.currentTimeMillis()
+                        )
+                        val insertedId = reminderRepository.insertReminderIfNoActiveDuplicate(reminder)
+                        if (insertedId < 0L) {
+                            if (language == "en") "That reminder is already set for this time." else "Yeh reminder isi samay ke liye pehle se laga hai."
+                        } else {
+                            try {
+                                val exactAlarm = reminderScheduler.scheduleReminder(reminder.copy(id = insertedId))
+                                val notificationsEnabled = NotificationService(getApplication()).canPostNotifications()
+                                when {
+                                    !notificationsEnabled -> if (language == "en") {
+                                        "Reminder saved, but notifications are disabled in phone settings."
+                                    } else {
+                                        "Reminder save ho gaya, lekin phone Settings mein notifications band hain."
+                                    }
+                                    !exactAlarm -> if (language == "en") {
+                                        "Reminder saved. Exact alarm access is off; delivery may be delayed and background ringing may be restricted."
+                                    } else {
+                                        "Reminder save ho gaya. Exact alarm access band hai, isliye Android der kar sakta hai."
+                                    }
+                                    else -> if (language == "en") "Reminder saved and ringing scheduled." else "Reminder save ho gaya aur ringing schedule ho gayi."
+                                }
+                            } catch (_: Exception) {
+                                if (language == "en") "Reminder was saved, but its notification could not be scheduled." else "Reminder save ho gaya, lekin notification schedule nahi ho saka."
+                            }
+                        }
+                    } catch (_: Exception) {
+                        if (language == "en") "Reminder could not be saved. Please try again." else "Reminder save nahi ho saka. Dobara koshish karein."
+                    }
+                }
             }
 
             UserIntent.EMERGENCY_SOS -> {

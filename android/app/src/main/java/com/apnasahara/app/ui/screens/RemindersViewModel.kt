@@ -9,6 +9,8 @@ import com.apnasahara.app.domain.model.Reminder
 import com.apnasahara.app.domain.model.ReminderType
 import com.apnasahara.app.domain.model.RepeatType
 import com.apnasahara.app.service.notification.ReminderScheduler
+import com.apnasahara.app.service.notification.NotificationService
+import com.apnasahara.app.service.notification.ReminderRingingService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,12 +18,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 class RemindersViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = ApnaSaharaDatabase.getInstance(application)
     private val reminderRepository = ReminderRepository(database.reminderDao())
     private val reminderScheduler = ReminderScheduler(application)
+    private val saveMutex = Mutex()
 
     private val _selectedFilter = MutableStateFlow<ReminderType?>(null)
     val selectedFilter: StateFlow<ReminderType?> = _selectedFilter.asStateFlow()
@@ -79,18 +83,62 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         insertReminder(reminder)
     }
 
+    sealed interface SaveResult {
+        data class Saved(
+            val notificationScheduled: Boolean,
+            val exactAlarmAvailable: Boolean,
+            val notificationsEnabled: Boolean,
+            val fullScreenAllowed: Boolean
+        ) : SaveResult
+        data object Duplicate : SaveResult
+        data object InvalidDateTime : SaveResult
+        data object AlreadySaving : SaveResult
+        data class Failed(val message: String) : SaveResult
+    }
+
+    suspend fun saveReminder(reminder: Reminder): SaveResult {
+        if (!saveMutex.tryLock()) return SaveResult.AlreadySaving
+        _isLoading.value = true
+        try {
+            val title = reminder.title.trim()
+            if (title.isEmpty() || reminder.dateTime <= System.currentTimeMillis()) {
+                return SaveResult.InvalidDateTime
+            }
+            val savedId = reminderRepository.insertReminderIfNoActiveDuplicate(reminder.copy(title = title))
+            if (savedId < 0L) return SaveResult.Duplicate
+            val saved = reminder.copy(title = title, id = savedId)
+            if (saved.id <= 0L) return SaveResult.Failed("Reminder could not be saved.")
+
+            return try {
+                val exactAlarm = reminderScheduler.scheduleReminder(saved)
+                val notificationService = NotificationService(getApplication())
+                SaveResult.Saved(
+                    notificationScheduled = true,
+                    exactAlarmAvailable = exactAlarm,
+                    notificationsEnabled = notificationService.canPostNotifications(),
+                    fullScreenAllowed = notificationService.canUseFullScreenIntent()
+                )
+            } catch (_: Exception) {
+                // The reminder is persisted; report that its alarm could not be scheduled.
+                val notificationService = NotificationService(getApplication())
+                SaveResult.Saved(
+                    notificationScheduled = false,
+                    exactAlarmAvailable = false,
+                    notificationsEnabled = notificationService.canPostNotifications(),
+                    fullScreenAllowed = notificationService.canUseFullScreenIntent()
+                )
+            }
+        } catch (error: Exception) {
+            return SaveResult.Failed(error.message ?: "Reminder could not be saved.")
+        } finally {
+            _isLoading.value = false
+            saveMutex.unlock()
+        }
+    }
+
     fun insertReminder(reminder: Reminder) {
         viewModelScope.launch {
-            _isLoading.value = true
-            try {
-                val id = reminderRepository.insertReminder(reminder)
-                val savedReminder = reminder.copy(id = id)
-                if (savedReminder.isActive && !savedReminder.isCompleted) {
-                    reminderScheduler.scheduleReminder(savedReminder)
-                }
-            } finally {
-                _isLoading.value = false
-            }
+            saveReminder(reminder)
         }
     }
 
@@ -101,6 +149,11 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                 reminderScheduler.scheduleReminder(reminder)
             } else {
                 reminderScheduler.cancelReminder(reminder.id)
+                ReminderRingingService.requestStopRinging(
+                    getApplication(),
+                    reminder.id,
+                    reminder.title
+                )
             }
         }
     }
@@ -109,6 +162,11 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             reminderScheduler.cancelReminder(reminder.id)
             reminderRepository.deleteReminder(reminder)
+            ReminderRingingService.requestStopRinging(
+                getApplication(),
+                reminder.id,
+                reminder.title
+            )
         }
     }
 

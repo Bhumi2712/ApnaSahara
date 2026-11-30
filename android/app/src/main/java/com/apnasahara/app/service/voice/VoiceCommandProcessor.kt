@@ -85,7 +85,7 @@ class VoiceCommandProcessor(
             }
 
             UserIntent.SET_REMINDER -> {
-                extractReminderDetails(normalized, entities)
+                parseReminderDetails(normalized, entities)
             }
 
             UserIntent.ASK_QUESTION -> {
@@ -96,6 +96,10 @@ class VoiceCommandProcessor(
         }
 
         return entities
+    }
+
+    fun extractReminderDetails(text: String): Map<String, String> {
+        return mutableMapOf<String, String>().also { parseReminderDetails(text.trim(), it) }
     }
 
     private fun scoreConfidence(
@@ -243,7 +247,7 @@ class VoiceCommandProcessor(
         return fallback
     }
 
-    private fun extractReminderDetails(text: String, entities: MutableMap<String, String>) {
+    private fun parseReminderDetailsLegacy(text: String, entities: MutableMap<String, String>) {
         val lower = text.lowercase()
 
         val reminderType = when {
@@ -326,5 +330,139 @@ class VoiceCommandProcessor(
                 .ifBlank { "Reminder" }
         }
         entities["reminder_title"] = title
+    }
+
+    private fun parseReminderDetails(text: String, entities: MutableMap<String, String>) {
+        val lower = text.lowercase()
+        val basic = mutableMapOf<String, String>()
+        parseReminderDetailsLegacy(text, basic)
+        basic.remove("time_millis")
+        basic.remove("time_display")
+        entities.putAll(basic)
+        entities["reminder_source_text"] = text
+
+        val today = Regex("\\b(today|aaj)\\b").containsMatchIn(lower) || lower.contains("\u0906\u091c")
+        val tomorrow = Regex("\\b(tomorrow|kal)\\b").containsMatchIn(lower) || lower.contains("\u0915\u0932")
+        val date = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        var dateProvided = today || tomorrow
+        if (tomorrow) date.add(Calendar.DAY_OF_YEAR, 1)
+
+        if (!dateProvided) {
+            val months = mapOf(
+                "jan" to Calendar.JANUARY, "january" to Calendar.JANUARY,
+                "feb" to Calendar.FEBRUARY, "february" to Calendar.FEBRUARY,
+                "mar" to Calendar.MARCH, "march" to Calendar.MARCH,
+                "apr" to Calendar.APRIL, "april" to Calendar.APRIL,
+                "may" to Calendar.MAY, "jun" to Calendar.JUNE, "june" to Calendar.JUNE,
+                "jul" to Calendar.JULY, "july" to Calendar.JULY,
+                "aug" to Calendar.AUGUST, "august" to Calendar.AUGUST,
+                "sep" to Calendar.SEPTEMBER, "sept" to Calendar.SEPTEMBER, "september" to Calendar.SEPTEMBER,
+                "oct" to Calendar.OCTOBER, "october" to Calendar.OCTOBER,
+                "nov" to Calendar.NOVEMBER, "november" to Calendar.NOVEMBER,
+                "dec" to Calendar.DECEMBER, "december" to Calendar.DECEMBER
+            )
+            val dateMatch = Regex(
+                "\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\\s+(\\d{4}))?\\b",
+                RegexOption.IGNORE_CASE
+            ).find(lower)
+            if (dateMatch != null) {
+                val day = dateMatch.groupValues[1].toIntOrNull()
+                val month = months[dateMatch.groupValues[2].lowercase()]
+                val year = dateMatch.groupValues[3].toIntOrNull()
+                if (day != null && month != null) {
+                    val candidate = Calendar.getInstance().apply {
+                        set(Calendar.DAY_OF_MONTH, 1)
+                        set(Calendar.MONTH, month)
+                        if (year != null) set(Calendar.YEAR, year)
+                        set(Calendar.DAY_OF_MONTH, day)
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    if (candidate.get(Calendar.MONTH) == month && candidate.get(Calendar.DAY_OF_MONTH) == day) {
+                        if (year == null && candidate.timeInMillis < date.timeInMillis) candidate.add(Calendar.YEAR, 1)
+                        date.timeInMillis = candidate.timeInMillis
+                        dateProvided = true
+                    }
+                }
+            }
+        }
+        if (dateProvided) entities["reminder_date_known"] = "true"
+
+        val morning = lower.contains("morning") || lower.contains("subah") || lower.contains("\u0938\u0941\u092c\u0939")
+        val afternoon = lower.contains("afternoon") || lower.contains("dopahar") || lower.contains("\u0926\u094b\u092a\u0939\u0930")
+        val evening = lower.contains("evening") || lower.contains("shaam") || lower.contains("\u0936\u093e\u092e")
+        val night = lower.contains("night") || lower.contains("raat") || lower.contains("\u0930\u093e\u0924")
+        if (morning && basic["reminder_type"] == ReminderType.MEDICINE.name) {
+            entities["reminder_title"] = "Morning Medicine (Dawai)"
+        }
+        val explicitAm = Regex("\\bam\\b").containsMatchIn(lower)
+        val explicitPm = Regex("\\bpm\\b").containsMatchIn(lower)
+        val colonTime = Regex("(?<!\\d)(\\d{1,2}):(\\d{2})\\s*(am|pm)?", RegexOption.IGNORE_CASE).find(lower)
+        val markedTime = Regex("(?<!\\d)(\\d{1,2})\\s*(am|pm|baje|o'clock|\\u092c\\u091c\\u0947)", RegexOption.IGNORE_CASE).find(lower)
+        val cueTime = Regex(
+            "(?:(?:morning|subah|afternoon|dopahar|evening|shaam|night|raat|\\u0938\\u0941\\u092c\\u0939|\\u0926\\u094b\\u092a\\u0939\\u0930|\\u0936\\u093e\\u092e|\\u0930\\u093e\\u0924)\\s*(\\d{1,2})|(\\d{1,2})\\s*(?:morning|subah|afternoon|dopahar|evening|shaam|night|raat|\\u0938\\u0941\\u092c\\u0939|\\u0926\\u094b\\u092a\\u0939\\u0930|\\u0936\\u093e\\u092e|\\u0930\\u093e\\u0924))",
+            RegexOption.IGNORE_CASE
+        ).find(lower)
+
+        val rawHour: Int?
+        val minute: Int
+        val marker: String
+        val is24HourTime: Boolean
+        when {
+            colonTime != null -> {
+                rawHour = colonTime.groupValues[1].toIntOrNull()
+                minute = colonTime.groupValues[2].toIntOrNull() ?: 0
+                marker = colonTime.groupValues[3].lowercase()
+                is24HourTime = marker.isEmpty() && (rawHour ?: 0) > 12
+            }
+            markedTime != null -> {
+                rawHour = markedTime.groupValues[1].toIntOrNull()
+                minute = 0
+                marker = markedTime.groupValues[2].lowercase()
+                is24HourTime = false
+            }
+            cueTime != null -> {
+                rawHour = (cueTime.groupValues[1].ifEmpty { cueTime.groupValues[2] }).toIntOrNull()
+                minute = 0
+                marker = ""
+                is24HourTime = false
+            }
+            else -> {
+                rawHour = null
+                minute = 0
+                marker = ""
+                is24HourTime = false
+            }
+        }
+
+        if (rawHour != null && rawHour in 0..23 && minute in 0..59) {
+            var hour = rawHour
+            val periodKnown = is24HourTime || marker == "am" || marker == "pm" || explicitAm || explicitPm || morning || afternoon || evening || night || rawHour == 0 || rawHour > 12
+            when {
+                marker == "pm" || explicitPm || afternoon || evening || night -> if (hour in 1..11) hour += 12
+                marker == "am" || explicitAm || morning -> if (hour == 12) hour = 0
+            }
+            entities["reminder_hour"] = hour.toString()
+            entities["reminder_minute"] = minute.toString()
+            entities["time_display"] = String.format("%02d:%02d", hour, minute)
+            if (periodKnown) {
+                entities["reminder_time_known"] = "true"
+                if (dateProvided) {
+                    date.set(Calendar.HOUR_OF_DAY, hour)
+                    date.set(Calendar.MINUTE, minute)
+                    entities["time_millis"] = date.timeInMillis.toString()
+                    if (date.timeInMillis <= System.currentTimeMillis()) entities["reminder_time_past"] = "true"
+                }
+            } else {
+                entities["reminder_time_needs_period"] = "true"
+            }
+        }
     }
 }

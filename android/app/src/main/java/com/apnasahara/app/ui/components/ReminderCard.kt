@@ -53,7 +53,8 @@ data class ReminderItem(
     val time: String = "",
     val date: String = "",
     val repeat: String = "Ek Baar",
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    val kindLabel: String = "Reminder"
 )
 
 @Composable
@@ -108,6 +109,12 @@ fun ReminderCard(
                     fontWeight = FontWeight.Bold,
                     color = if (reminder.isCompleted) Color(0xFF757575) else Color(0xFF1A1A1A),
                     textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                )
+                Text(
+                    text = reminder.kindLabel,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = reminder.type.color
                 )
                 if (reminder.description.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))

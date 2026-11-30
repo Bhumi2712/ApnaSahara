@@ -17,19 +17,27 @@ class ReminderScheduler(
     private val alarmManager: AlarmManager =
         context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    fun scheduleReminder(reminder: Reminder) {
+    fun scheduleReminder(reminder: Reminder): Boolean {
         if (!reminder.isActive || reminder.isCompleted) {
             cancelReminder(reminder.id)
-            return
+            return false
         }
 
         val triggerAtMillis = computeNextTriggerTime(reminder.dateTime, reminder.repeatType)
         if (triggerAtMillis <= System.currentTimeMillis() && reminder.repeatType == RepeatType.ONCE) {
-            return
+            return false
         }
 
         val pendingIntent = createReminderPendingIntent(reminder)
+        return scheduleAt(triggerAtMillis, pendingIntent)
+    }
 
+    fun scheduleReminderRetry(reminderId: Long, triggerAtMillis: Long) {
+        reminderPendingIntent(reminderId, ACTION_REMINDER_RETRY, PendingIntent.FLAG_UPDATE_CURRENT)
+            ?.let { scheduleAt(triggerAtMillis, it) }
+    }
+
+    private fun scheduleAt(triggerAtMillis: Long, pendingIntent: PendingIntent): Boolean {
         val canUseExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             alarmManager.canScheduleExactAlarms()
         } else {
@@ -43,12 +51,14 @@ class ReminderScheduler(
                     triggerAtMillis,
                     pendingIntent
                 )
+                return true
             } else {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     triggerAtMillis,
                     pendingIntent
                 )
+                return false
             }
         } catch (_: SecurityException) {
             alarmManager.setAndAllowWhileIdle(
@@ -56,23 +66,33 @@ class ReminderScheduler(
                 triggerAtMillis,
                 pendingIntent
             )
+            return false
         }
     }
 
+    fun canScheduleExactAlarms(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+
     fun cancelReminder(reminderId: Long) {
-        val intent = Intent(context, ReminderBroadcastReceiver::class.java).apply {
-            action = ACTION_REMINDER
+        listOf(ACTION_REMINDER, ACTION_REMINDER_RETRY).forEach { action ->
+            val pendingIntent = reminderPendingIntent(reminderId, action, PendingIntent.FLAG_NO_CREATE)
+            if (pendingIntent != null) {
+                alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
+            }
         }
-        val pendingIntent = PendingIntent.getBroadcast(
+    }
+
+    private fun reminderPendingIntent(reminderId: Long, action: String, flags: Int): PendingIntent? {
+        val intent = Intent(context, ReminderBroadcastReceiver::class.java).apply {
+            this.action = action
+            putExtra(EXTRA_REMINDER_ID, reminderId)
+        }
+        return PendingIntent.getBroadcast(
             context,
             reminderId.toInt(),
             intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            flags or PendingIntent.FLAG_IMMUTABLE
         )
-        if (pendingIntent != null) {
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
-        }
     }
 
     private fun createReminderPendingIntent(reminder: Reminder): PendingIntent {
@@ -114,6 +134,7 @@ class ReminderScheduler(
 
     companion object {
         const val ACTION_REMINDER = "com.apnasahara.app.ACTION_REMINDER"
+        const val ACTION_REMINDER_RETRY = "com.apnasahara.app.ACTION_REMINDER_RETRY"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_REMINDER_TITLE = "extra_reminder_title"
         const val EXTRA_REMINDER_DESCRIPTION = "extra_reminder_description"

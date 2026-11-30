@@ -3,54 +3,63 @@ package com.apnasahara.app.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.apnasahara.app.domain.model.Reminder
-import com.apnasahara.app.domain.model.ReminderType
-import com.apnasahara.app.domain.model.RepeatType
-import com.apnasahara.app.service.notification.NotificationService
+import androidx.core.content.ContextCompat
+import com.apnasahara.app.data.local.database.ApnaSaharaDatabase
+import com.apnasahara.app.data.repository.ReminderRepository
+import com.apnasahara.app.service.notification.ReminderRingingService
 import com.apnasahara.app.service.notification.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 class ReminderBroadcastReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ReminderScheduler.ACTION_REMINDER) return
+        if (intent.action != ReminderScheduler.ACTION_REMINDER &&
+            intent.action != ReminderScheduler.ACTION_REMINDER_RETRY
+        ) return
 
         val reminderId = intent.getLongExtra(ReminderScheduler.EXTRA_REMINDER_ID, 0L)
-        val title = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_TITLE) ?: "Reminder"
-        val description = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_DESCRIPTION).orEmpty()
-        val typeName = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_TYPE) ?: ReminderType.CUSTOM.name
-        val repeatName = intent.getStringExtra(ReminderScheduler.EXTRA_REPEAT_TYPE) ?: RepeatType.ONCE.name
-        val dateTime = intent.getLongExtra(ReminderScheduler.EXTRA_DATE_TIME, System.currentTimeMillis())
+        if (reminderId <= 0L) return
 
-        val reminderType = runCatching { ReminderType.valueOf(typeName) }.getOrDefault(ReminderType.CUSTOM)
-        val repeatType = runCatching { RepeatType.valueOf(repeatName) }.getOrDefault(RepeatType.ONCE)
-
-        NotificationService(context).showReminderNotification(
-            reminderId = reminderId,
-            title = title,
-            description = description,
-            type = reminderType
-        )
-
-        if (repeatType != RepeatType.ONCE && reminderId > 0L) {
-            val nextInterval = when (repeatType) {
-                RepeatType.DAILY -> TimeUnit.DAYS.toMillis(1)
-                RepeatType.WEEKLY -> TimeUnit.DAYS.toMillis(7)
-                RepeatType.ONCE -> 0L
-            }
-            if (nextInterval > 0L) {
-                val nextReminder = Reminder(
-                    id = reminderId,
-                    title = title,
-                    description = description,
-                    type = reminderType,
-                    dateTime = dateTime + nextInterval,
-                    repeatType = repeatType,
-                    isCompleted = false,
-                    isActive = true,
-                    createdAt = System.currentTimeMillis()
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val appContext = context.applicationContext
+                val repository = ReminderRepository(
+                    ApnaSaharaDatabase.getInstance(appContext).reminderDao()
                 )
-                ReminderScheduler(context).scheduleReminder(nextReminder)
+                val reminder = repository.getReminderById(reminderId) ?: return@launch
+                if (!reminder.isActive || reminder.isCompleted) {
+                    ReminderScheduler(appContext).cancelReminder(reminderId)
+                    return@launch
+                }
+                if (intent.action == ReminderScheduler.ACTION_REMINDER && reminder.isDue) {
+                    return@launch
+                }
+
+                repository.markAsDue(reminderId)
+                if (intent.action == ReminderScheduler.ACTION_REMINDER) {
+                    val nextTime = when (reminder.repeatType) {
+                        com.apnasahara.app.domain.model.RepeatType.DAILY -> reminder.dateTime + TimeUnit.DAYS.toMillis(1)
+                        com.apnasahara.app.domain.model.RepeatType.WEEKLY -> reminder.dateTime + TimeUnit.DAYS.toMillis(7)
+                        com.apnasahara.app.domain.model.RepeatType.ONCE -> 0L
+                    }
+                    if (nextTime > System.currentTimeMillis()) {
+                        ReminderScheduler(appContext).scheduleReminder(reminder.copy(dateTime = nextTime))
+                    }
+                }
+
+                val serviceIntent = Intent(appContext, ReminderRingingService::class.java).apply {
+                    action = ReminderRingingService.ACTION_START_RINGING
+                    putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
+                    putExtra(ReminderScheduler.EXTRA_REMINDER_TITLE, reminder.title)
+                }
+                ContextCompat.startForegroundService(appContext, serviceIntent)
+            } finally {
+                pendingResult.finish()
             }
         }
     }
