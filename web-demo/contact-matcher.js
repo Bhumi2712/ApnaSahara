@@ -64,9 +64,8 @@
     if (!ranked.length) return { kind: 'NONE', candidates: [] };
     if (exact.length === 1) return { kind: 'EXACT', contact: exact[0], candidates: exact };
     const best = ranked[0];
-    return best.confidence >= 0.84
-      ? { kind: 'HIGH', contact: best, candidates: [best] }
-      : { kind: 'CLOSE', contact: best, candidates: [best] };
+    // Every non-exact result is only a suggestion. Never auto-select a fuzzy contact.
+    return { kind: 'CLOSE', contact: best, candidates: [best] };
   }
 
   const api = { normalize, score, resolve };

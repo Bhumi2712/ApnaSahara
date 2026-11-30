@@ -26,6 +26,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const contactsList = document.getElementById('contactsList');
   const contactCount = document.getElementById('contactCount');
   const addContactForm = document.getElementById('addContactForm');
+  const quickActionPanel = document.getElementById('quickActionPanel');
+  const quickActionForm = document.getElementById('quickActionForm');
+  const quickActionContact = document.getElementById('quickActionContact');
+  const quickActionMessage = document.getElementById('quickActionMessage');
+  const quickMessageField = document.getElementById('quickMessageField');
+  const reminderStore = window.ApnaSaharaReminderStore.createReminderStore(localStorage);
+  const manualReminderForm = document.getElementById('manualReminderForm');
+  const reminderFeedback = document.getElementById('reminderFeedback');
+  const completedRemindersList = document.getElementById('completedRemindersList');
+  const alarmNotification = document.getElementById('alarmNotification');
+  let soundEnabled = localStorage.getItem('apna_sahara_web_reminder_sound') === 'true';
 
   // Quick Action Buttons
   const btnQuickCall = document.getElementById('btnQuickCall');
@@ -34,7 +45,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnQuickSos = document.getElementById('btnQuickSos');
 
   // Configurable Contacts Directory
-  let demoContacts = getStoredContacts();
+  const contactDirectory = window.ApnaSaharaContactStore.createContactDirectory(localStorage);
+  let demoContacts = contactDirectory.load();
+  let quickActionIntent = 'CALL_CONTACT';
 
   // State Variables & State Machine
   let appState = 'idle'; // 'idle' | 'listening' | 'processing' | 'awaiting_confirmation' | 'executing'
@@ -91,7 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setMicState('idle', 'Permission Required');
       } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
         voiceSessionActive = false;
-        setMicState('idle', `Speech unavailable (${event.error}). Use text input.`);
+        setMicState('error', `Speech unavailable (${event.error}). Use text input.`);
       }
       if (event.error !== 'no-speech' && event.error !== 'aborted') appState = 'idle';
     };
@@ -125,6 +138,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Render Initial UI State
   renderReminders();
   renderContacts();
+  renderConversations();
+  renderSosContacts();
+  document.getElementById('btnSoundToggle').setAttribute('aria-pressed', String(soundEnabled));
+  document.getElementById('btnSoundToggle').textContent = soundEnabled ? 'Reminder sound enabled' : 'Enable reminder sound';
   languageSelect.addEventListener('change', () => {
     selectedLanguage = languageSelect.value;
     localStorage.setItem('apna_sahara_web_language', selectedLanguage);
@@ -158,22 +175,59 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnToggleContacts').addEventListener('click', () => contactsCard.classList.toggle('hidden'));
   document.getElementById('btnCloseContacts').addEventListener('click', () => contactsCard.classList.add('hidden'));
+  document.getElementById('cancelContactEdit').addEventListener('click', resetContactForm);
   addContactForm.addEventListener('submit', event => {
     event.preventDefault();
     const name = document.getElementById('inputContactName').value.trim();
-    const phone = document.getElementById('inputContactPhone').value.replace(/\D/g, '');
-    if (!name || phone.length < 8 || phone.length > 15) {
-      window.alert('Enter a contact name and a phone number with 8 to 15 digits.');
+    const rawPhone = document.getElementById('inputContactPhone').value.trim();
+    const phone = rawPhone.replace(/\D/g, '');
+    const id = document.getElementById('inputContactId').value;
+    if (!name || (phone && (phone.length < 8 || phone.length > 15))) {
+      setFeedback('Enter a name. A configured phone number must contain 8 to 15 digits.', true);
       return;
     }
-    if (allDemoContacts().some(contact => normalizeContactName(contact.name) === normalizeContactName(name) || contact.phone === phone)) {
-      window.alert('This contact name or number is already saved. Edit the existing demo contact first.');
+    const duplicate = allDemoContacts().some(contact => contact.id !== id && contact.phone && contact.phone === phone && contactMatcher.normalize(contact.name) === contactMatcher.normalize(name));
+    if (duplicate) {
+      setFeedback('That same contact name and number are already saved.', true);
       return;
     }
-    demoContacts[name] = { name, phone };
-    saveContacts();
-    addContactForm.reset();
+    const current = id ? demoContacts[id] : null;
+    const contactId = id || `contact-${makeId()}`;
+    const previous = demoContacts[contactId];
+    demoContacts[contactId] = { ...(current || {}), id: contactId, name, phone, internationalPhone: rawPhone.startsWith('+'), isEmergency: document.getElementById('inputContactEmergency').checked, isDemo: current?.isDemo === true };
+    if (!saveContacts()) {
+      if (previous) demoContacts[contactId] = previous; else delete demoContacts[contactId];
+      return;
+    }
+    resetContactForm();
     renderContacts();
+    renderSosContacts();
+    setFeedback(`Saved ${name}. This browser contact directory is separate from device contacts.`);
+  });
+
+  contactsList.addEventListener('click', event => {
+    const button = event.target.closest('button[data-contact-action]');
+    if (!button) return;
+    const contact = demoContacts[button.dataset.contactId];
+    if (!contact) return;
+    if (button.dataset.contactAction === 'edit') {
+      document.getElementById('inputContactId').value = button.dataset.contactId;
+      document.getElementById('inputContactName').value = contact.name;
+      document.getElementById('inputContactPhone').value = contact.phone ? `${contact.internationalPhone ? '+' : ''}${contact.phone}` : '';
+      document.getElementById('inputContactEmergency').checked = contact.isEmergency === true;
+      document.getElementById('saveContactButton').textContent = 'Save changes';
+      document.getElementById('cancelContactEdit').classList.remove('hidden');
+      document.getElementById('inputContactName').focus();
+    } else if (window.confirm(`Delete ${contact.name} from this browser's contacts?`)) {
+      const removed = demoContacts[button.dataset.contactId];
+      delete demoContacts[button.dataset.contactId];
+      if (!saveContacts()) {
+        demoContacts[button.dataset.contactId] = removed;
+        return;
+      }
+      renderContacts();
+      renderSosContacts();
+    }
   });
 
   textInputForm.addEventListener('submit', (e) => {
@@ -200,10 +254,45 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   btnClearReminders.addEventListener('click', () => {
-    localStorage.removeItem('apna_sahara_web_reminders');
-    renderReminders();
-    speakResponse('Sabhi reminders saaf kar diye gaye hain.');
+    if (!window.confirm('Clear all active and completed reminders from this browser?')) return;
+    try {
+      reminderStore.clear();
+      renderReminders();
+      setFeedback('All browser reminders were cleared.');
+    } catch (error) {
+      console.error('Could not clear browser reminders:', error);
+      setFeedback('Could not clear reminders because browser storage is unavailable.', true);
+    }
   });
+
+  manualReminderForm.addEventListener('submit', event => {
+    event.preventDefault();
+    saveManualReminder();
+  });
+  document.getElementById('cancelReminderEdit').addEventListener('click', resetReminderForm);
+  document.getElementById('reminderDateTimeInput').addEventListener('focus', updateReminderDateMinimum);
+  updateReminderDateMinimum();
+  remindersList.addEventListener('click', handleReminderButton);
+  completedRemindersList.addEventListener('click', handleReminderButton);
+  document.getElementById('btnSoundToggle').addEventListener('click', event => {
+    soundEnabled = !soundEnabled;
+    localStorage.setItem('apna_sahara_web_reminder_sound', String(soundEnabled));
+    event.currentTarget.setAttribute('aria-pressed', String(soundEnabled));
+    event.currentTarget.textContent = soundEnabled ? 'Reminder sound enabled' : 'Enable reminder sound';
+    if (soundEnabled) playReminderSound();
+  });
+
+  document.getElementById('closeQuickAction').addEventListener('click', () => quickActionPanel.classList.add('hidden'));
+  quickActionForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const contact = demoContacts[quickActionContact.value];
+    if (!contact) return;
+    quickActionPanel.classList.add('hidden');
+    if (quickActionIntent === 'CALL_CONTACT') createCallProposal(contact.name, toContactMatch(contact));
+    else createWhatsAppProposal(contact.name, quickActionMessage.value.trim(), toContactMatch(contact));
+  });
+  document.getElementById('closeSosPanel').addEventListener('click', () => document.getElementById('sosPanel').classList.add('hidden'));
+  document.getElementById('closeCallDemo').addEventListener('click', () => document.getElementById('callDemoPanel').classList.add('hidden'));
 
   if (btnNotifPerm) {
     btnNotifPerm.addEventListener('click', () => {
@@ -215,6 +304,9 @@ document.addEventListener('DOMContentLoaded', () => {
           } else {
             speakResponse('Notification permission deny ho gayi hai.');
           }
+        }).catch(error => {
+          console.warn('Notification permission request failed:', error);
+          setFeedback('This browser could not request notification permission. In-app reminders still work while the page is open.', true);
         });
       } else {
         speakResponse('Aapke browser mein desktop notifications support nahi hai.');
@@ -224,19 +316,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 4 Main Quick Action Buttons
   btnQuickCall.addEventListener('click', () => {
-    processUserInput('पापा को कॉल करो');
+    openQuickAction('CALL_CONTACT');
   });
 
   btnQuickMsg.addEventListener('click', () => {
-    processUserInput('Papa ko WhatsApp par namaste bhejo');
+    openQuickAction('WHATSAPP_MESSAGE');
   });
 
   btnQuickReminder.addEventListener('click', () => {
-    processUserInput('रात 10:00 की दवाई का रिमाइंडर लगा दो');
+    document.getElementById('reminderTitleInput').focus();
+    setFeedback('Choose a title and date/time, then save the reminder.');
   });
 
   btnQuickSos.addEventListener('click', () => {
-    processUserInput('मदद करो');
+    if (window.confirm('Open emergency instructions and configured call links? This demo will not send an alert or location.')) showSosPanel();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkDueReminders();
   });
 
   // --- Speech & User Input Flow ---
@@ -257,7 +354,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } else {
       voiceSessionActive = false;
-      setMicState('listening', 'Type karke bolein...');
+      setMicState('idle', 'Voice unavailable. Type your command below.');
       textInput.focus();
     }
   }
@@ -312,13 +409,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function handleIntentClassification(rawText, normalizedText) {
     const lower = normalizedText.toLowerCase();
-    if (pendingProposal && window.ApnaSaharaConfirmation.classify(rawText) === 'CANCEL') {
-      confirmPendingAction(false, true);
+    const classified = window.ApnaSaharaAssistantCore.classifyIntent(rawText);
+    statusText.textContent = `Recognized: ${rawText} • Action: ${classified.intent.replaceAll('_', ' ')}`;
+    if (pendingProposal && classified.intent === 'CANCEL_ACTION') {
+      if (classified.target === 'REMINDER') {
+        pendingProposal = null;
+        confirmCard.classList.add('hidden');
+        cancelReminderCommand();
+      } else {
+        confirmPendingAction(false, true);
+      }
       return;
+    }
+
+    // A new, explicit command replaces an unanswered clarification without ever matching it as a contact.
+    if (pendingProposal && classified.intent !== 'UNKNOWN') {
+      pendingProposal = null;
+      confirmCard.classList.add('hidden');
     }
 
     // 1. Check Voice Confirmation state first if waiting for user decision
     if (pendingProposal) {
+      if (pendingProposal.missingDetail === 'REMINDER_CANCELLATION') {
+        handleReminderCancellationReply(rawText);
+        return;
+      }
+      if (pendingProposal.missingDetail === 'REMINDER_DETAILS') {
+        const merged = `${rawText} ${pendingProposal.sourceText}`;
+        startVoiceReminder(merged);
+        return;
+      }
       if (pendingProposal.missingDetail === 'CONTACT_SUGGESTION' || pendingProposal.missingDetail === 'CONTACT_CHOICE') {
         handleContactReply(rawText, lower);
         return;
@@ -349,68 +469,34 @@ document.addEventListener('DOMContentLoaded', () => {
         updatePendingProposalWithMessage(messageBody);
         return;
       }
-      if (pendingProposal.missingDetail === 'TIME_AM_PM') {
-        if (containsKeywords(lower, ['subah', 'morning', 'सुबह', 'am'])) {
-          finalizeReminderTime(pendingProposal.title, `${pendingProposal.rawHour}:00 AM`);
-        } else if (containsKeywords(lower, ['shaam', 'evening', 'dopahar', 'raat', 'night', 'शाम', 'दोपहर', 'रात', 'pm'])) {
-          finalizeReminderTime(pendingProposal.title, `${pendingProposal.rawHour}:00 PM`);
-        } else {
-          const askMsg = 'Kripya Subah (AM) ya Shaam (PM) batayein.';
-          addChatMessage(askMsg, false);
-          speakResponse(askMsg, () => {
-            autoStartMicForConfirmation();
-          });
-        }
-        return;
-      }
-
       askConfirmationAgain();
       return;
     }
 
-    // 2. Set Reminder Intent (Checked BEFORE WhatsApp & Call so "reminder laga do" never collides)
-    const isReminderIntent = containsKeywords(lower, ['reminder', 'dawai', 'dawa', 'yaad', 'medicine', 'doctor', 'appointment', 'goli', 'दवाई', 'दवा', 'याद', 'डॉक्टर', 'रिमाइंडर', 'बजे']);
-    if (isReminderIntent) {
-      const title = extractReminderTitle(rawText, normalizedText);
-      const reminderParsed = parseReminderTime(rawText, normalizedText);
-
-      if (reminderParsed.isAmbiguous) {
-        pendingProposal = {
-          intent: 'REMINDER',
-          missingDetail: 'TIME_AM_PM',
-          title: title,
-          rawHour: reminderParsed.rawHour
-        };
-        const askMsg = `${reminderParsed.rawHour} baje Subah (${reminderParsed.rawHour}:00 AM) ya Shaam (${reminderParsed.rawHour}:00 PM)? Kripya Subah ya Shaam batayein.`;
-        addChatMessage(askMsg, false);
-        speakResponse(askMsg, () => {
-          autoStartMicForConfirmation();
-        });
-        return;
+    if (classified.intent === 'SET_REMINDER') {
+      startVoiceReminder(rawText);
+      return;
+    }
+    if (classified.intent === 'SHOW_REMINDERS') {
+      const active = getSavedReminders().filter(item => item.status !== 'completed');
+      const response = active.length
+        ? `You have ${active.length} active reminder${active.length === 1 ? '' : 's'}: ${active.map(item => `${item.title}, ${item.dueAt ? new Date(item.dueAt).toLocaleString() : 'date/time needs review'}`).join('; ')}.`
+        : 'There are no active reminders.';
+      addChatMessage(response, false);
+      speakResponse(response);
+      appState = 'idle';
+      setMicState('idle', 'Reminders shown');
+      return;
+    }
+    if (classified.intent === 'CANCEL_ACTION') {
+      if (classified.target === 'REMINDER') cancelReminderCommand();
+      else {
+        const response = 'There is no pending action to cancel.';
+        addChatMessage(response, false);
+        speakResponse(response);
+        appState = 'idle';
+        setMicState('idle', 'No pending action');
       }
-
-      if (reminderParsed.isTomorrowPromptNeeded) {
-        pendingProposal = {
-          intent: 'REMINDER',
-          missingDetail: 'TOMORROW_CONFIRM',
-          title: title,
-          timeStr: reminderParsed.timeStr,
-          action: () => {
-            saveReminder(title, reminderParsed.timeStr);
-            const confirmMsg = `"${title}" (${reminderParsed.timeStr}) ka reminder set kar diya gaya hai.`;
-            addChatMessage(confirmMsg, false);
-            speakResponse(confirmMsg);
-          }
-        };
-        const prompt = `Aaj ${reminderParsed.originalTimeStr} ka samay beet chuka hai. Kya main kal ke liye reminder set kar doon? Haan ya Nahi bolein.`;
-        showConfirmation(prompt);
-        speakResponse(prompt, () => {
-          autoStartMicForConfirmation();
-        });
-        return;
-      }
-
-      finalizeReminderProposal(title, reminderParsed.timeStr);
       return;
     }
 
@@ -427,22 +513,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 4. Honest SOS Intent
     if (containsKeywords(lower, ['madad', 'help', 'emergency', 'sos', 'bachao', 'khatra', 'मदद', 'बचाओ', 'आपातकाल', 'खतरा'])) {
-      const resp = 'This is a demo SOS. No real alert, SMS, or location was sent.';
-      addChatMessage(resp, false);
-      speakResponse('This is a demo SOS. No real alert or location was sent.');
-      triggerSosAlert();
-      appState = 'idle';
-      setMicState('idle', 'Demo SOS Triggered');
+      const prompt = 'Open emergency help instructions? This browser demo will not send an alert or share your location.';
+      pendingProposal = { intent: 'SOS', action: () => showSosPanel() };
+      showConfirmation(prompt);
+      speakResponse(prompt, autoStartMicForConfirmation);
       return;
     }
 
     // 5. WhatsApp Message Intent (handles "पापा को नमस्ते बोल व्हाट्सएप पर", "Mummy ko WhatsApp par hello message bhejo", etc.)
-    const isWhatsAppMessage =
-      containsKeywords(lower, ['whatsapp', 'व्हाट्सएप', 'व्हाट्सऐप', 'message', 'msg', 'sms', 'bhejo', 'likho', 'namaste', 'बोल', 'नमस्ते', 'मैसेज', 'संदेश', 'भेजो', 'लिखो']) &&
-      !containsKeywords(lower, ['kholo', 'open']);
+    const isWhatsAppMessage = classified.intent === 'WHATSAPP_MESSAGE';
 
     if (isWhatsAppMessage) {
-      const { recipient, message } = extractRecipientAndMessage(rawText, normalizedText);
+      const recipient = window.ApnaSaharaAssistantCore.extractRecipient(rawText);
+      const message = window.ApnaSaharaAssistantCore.extractMessage(rawText);
 
       // Handle missing recipient
       if (!recipient) {
@@ -465,9 +548,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 6. Phone Call Intent (Explicit call verbs only: call, phone, dial, ring, कॉल, फोन, मिलाओ)
-    const isCallIntent = containsKeywords(lower, ['call', 'phone', 'dial', 'ring', 'कॉल', 'फोन', 'मिलाओ']);
+    const isCallIntent = classified.intent === 'CALL_CONTACT';
     if (isCallIntent) {
-      const { recipient } = extractRecipientAndMessage(rawText, normalizedText);
+      const recipient = window.ApnaSaharaAssistantCore.extractRecipient(rawText);
 
       if (!recipient) {
         pendingProposal = {
@@ -531,7 +614,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Unsupported Command Fallback
-    const fallbackMsg = 'Main aapki baat samajh raha hoon. Aap Call karne, WhatsApp message bhejne, ya Reminder lagane ke liye bol sakte hain.';
+    const fallbackMsg = 'I could not identify that action. You can ask me to call someone, prepare a WhatsApp message, set a reminder, or show reminders.';
     addChatMessage(fallbackMsg, false);
     speakResponse(fallbackMsg);
     appState = 'idle';
@@ -621,20 +704,54 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function finalizeReminderTime(title, timeStr) {
-    pendingProposal = null;
-    finalizeReminderProposal(title, timeStr);
+  function startVoiceReminder(sourceText) {
+    const parsed = window.ApnaSaharaAssistantCore.parseReminder(sourceText);
+    if (parsed.error) {
+      pendingProposal = null;
+      confirmCard.classList.add('hidden');
+      addChatMessage(parsed.error, false);
+      speakResponse(parsed.error);
+      setMicState('error', parsed.error);
+      return;
+    }
+    if (parsed.missing.length) {
+      pendingProposal = { intent: 'SET_REMINDER', missingDetail: 'REMINDER_DETAILS', sourceText };
+      const prompts = {
+        time: 'What time should I set for this reminder?',
+        'time-of-day': 'Do you mean AM or PM? Please say morning, afternoon, evening, AM, or PM.',
+        title: 'What should I call this reminder?',
+        date: 'That time has passed today. Should I use tomorrow, or did you mean another date?'
+      };
+      const prompt = parsed.missing.map(detail => prompts[detail]).join(' ');
+      appState = 'awaiting_confirmation';
+      setMicState('awaiting-confirmation', prompt);
+      addChatMessage(prompt, false);
+      speakResponse(prompt, autoStartMicForConfirmation);
+      return;
+    }
+    finalizeReminderProposal(parsed.title, parsed.dueAt);
   }
 
-  function finalizeReminderProposal(title, timeStr) {
-    const prompt = `Kya main "${title}" (${timeStr}) ka reminder set kar doon? Haan ya Nahi bolein.`;
+  function finalizeReminderProposal(title, dueAt) {
+    const displayTime = new Date(dueAt).toLocaleString();
+    const prompt = `Set the reminder "${title}" for ${displayTime}? Say Yes or No.`;
     pendingProposal = {
-      intent: 'REMINDER', title, time: timeStr,
+      intent: 'SET_REMINDER', title, dueAt,
       action: () => {
-        saveReminder(title, timeStr);
-        const confirmMsg = `"${title}" (${timeStr}) ka browser reminder set kar diya gaya hai.`;
-        addChatMessage(confirmMsg, false);
-        speakResponse(confirmMsg);
+        const result = saveReminder(title, dueAt);
+        if (result.created) {
+          const success = `Saved "${title}" for ${new Date(dueAt).toLocaleString()}. This browser page must remain open for its notification.`;
+          setFeedback(success);
+          addChatMessage(success, false);
+          speakResponse(`Reminder saved for ${new Date(dueAt).toLocaleString()}.`);
+        } else {
+          const failure = result.error
+            ? 'The reminder could not be saved in this browser. Check available local storage.'
+            : 'That reminder is already saved for this exact time.';
+          setFeedback(failure, true);
+          addChatMessage(failure, false);
+          speakResponse(failure);
+        }
       }
     };
     showConfirmation(prompt);
@@ -656,26 +773,35 @@ document.addEventListener('DOMContentLoaded', () => {
       promptContactClarification({ intent: 'WHATSAPP_MESSAGE', missingDetail: 'MESSAGE', recipientName: resolvedContact.name, resolvedContact }, prompt);
       return;
     }
-    const prompt = `Should I open WhatsApp for ${resolvedContact.name} with this message: "${messageBody}"? Say Yes or No. You will press Send yourself.`;
+    const whatsappUrl = window.ApnaSaharaAssistantCore.getWhatsAppHandoff(resolvedContact, messageBody);
+    const hasConfiguredWhatsAppNumber = Boolean(whatsappUrl);
+    const prompt = hasConfiguredWhatsAppNumber
+      ? `WhatsApp preview for ${resolvedContact.name}: "${messageBody}". Open the chat? You must press Send yourself.`
+      : `Demo conversation preview for ${resolvedContact.name}: "${messageBody}". Continue? No WhatsApp message will be sent.`;
+    addChatMessage(`Message preview • To: ${resolvedContact.name} • ${messageBody}`, false);
     pendingProposal = {
       intent: 'WHATSAPP_MESSAGE', recipient: resolvedContact.name,
       message: messageBody, phone: resolvedContact.phone,
       action: () => {
         appState = 'executing';
-        const waUrl = `https://wa.me/${resolvedContact.phone}?text=${encodeURIComponent(messageBody)}`;
-        const confirmMsg = `Opening WhatsApp for ${resolvedContact.name}. The message is prefilled; press Send yourself.`;
-        const opened = window.open(waUrl, '_blank', 'noopener');
-        const bubble = addChatMessage(confirmMsg, false);
-        if (!opened) {
+        if (hasConfiguredWhatsAppNumber) {
+          const bubble = addChatMessage(`Opening WhatsApp for ${resolvedContact.name}. Review the prefilled message and press Send yourself.`, false);
           const link = document.createElement('a');
-          link.href = waUrl;
+          link.href = whatsappUrl;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
           link.textContent = 'Open WhatsApp chat';
           bubble.appendChild(document.createElement('br'));
           bubble.appendChild(link);
+          window.open(whatsappUrl, '_blank', 'noopener');
+        } else {
+          const conversations = getStoredConversations();
+          conversations.push({ id: makeId(), contactId: resolvedContact.id || resolvedContact.recordId, contactName: resolvedContact.name, message: messageBody, createdAt: new Date().toISOString(), status: 'demo-preview-only' });
+          localStorage.setItem('apna_sahara_web_conversations', JSON.stringify(conversations));
+          renderConversations();
+          addChatMessage(`Saved an in-browser demo conversation preview for ${resolvedContact.name}. No message was sent.`, false);
         }
-        speakResponse(confirmMsg);
+        speakResponse('Your preview is ready. No message was sent.');
         appState = 'idle';
       }
     };
@@ -693,16 +819,31 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
     }
-    const prompt = `Do you want to open the dialer to call ${resolvedContact.name}? Say Yes or No.`;
+    const callTarget = window.ApnaSaharaAssistantCore.getCallHandoff(resolvedContact);
+    const prompt = callTarget
+      ? `Do you want to open the dialer for ${resolvedContact.name} at the configured number ending ${resolvedContact.phone.slice(-4)}? Say Yes or No.`
+      : `Open the in-app demo call preview for ${resolvedContact.name}? No phone call will be placed.`;
     pendingProposal = {
       intent: 'CALL', recipient: resolvedContact.name, phone: resolvedContact.phone,
       action: () => {
-        appState = 'executing';
-        const confirmMsg = `Opening the dialer for ${resolvedContact.name}.`;
-        window.location.href = `tel:${resolvedContact.phone}`;
-        addChatMessage(confirmMsg, false);
-        speakResponse(confirmMsg);
+        if (callTarget) {
+          const panel = document.getElementById('callDemoPanel');
+          const content = document.getElementById('callDemoContent');
+          content.replaceChildren();
+          const text = document.createElement('p');
+          text.textContent = `Configured number for ${resolvedContact.name}: ${resolvedContact.phone}. Choose the dialer link to place the call.`;
+          const link = document.createElement('a');
+          link.href = callTarget;
+          link.textContent = 'Open phone dialer';
+          content.append(text, link);
+          document.getElementById('callDemoTitle').textContent = 'Configured call handoff';
+          panel.classList.remove('hidden');
+          addChatMessage(`Call handoff is ready for ${resolvedContact.name}. Tap the dialer link to place the call.`, false);
+        } else {
+          showCallDemo(resolvedContact);
+        }
         appState = 'idle';
+        setMicState('success', 'Call preview ready');
       }
     };
     showConfirmation(prompt);
@@ -713,7 +854,7 @@ document.addEventListener('DOMContentLoaded', () => {
     confirmPrompt.textContent = prompt;
     confirmCard.classList.remove('hidden');
     appState = 'awaiting_confirmation';
-    setMicState('processing', 'Please confirm by voice or button.');
+    setMicState('awaiting-confirmation', 'Awaiting confirmation by voice or button.');
   }
 
   function confirmPendingAction(confirmed, wasCancelled = false) {
@@ -724,7 +865,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (confirmed && typeof proposal.action === 'function') {
       appState = 'executing';
       proposal.action();
-      setMicState('processing', 'Speaking response...');
+      if (appState === 'executing') appState = 'idle';
+      setMicState('success', 'Action completed');
       return;
     }
     appState = 'idle';
@@ -864,42 +1006,6 @@ document.addEventListener('DOMContentLoaded', () => {
     return result.replace(/\s+/g, ' ').trim();
   }
 
-  function parseReminderTime(rawText, normalizedText) {
-    const lower = normalizedText.toLowerCase();
-    let hour = 8;
-    let minute = 0;
-    let isPM = false;
-
-    if (lower.includes('raat') || lower.includes('night') || lower.includes('shaam') || lower.includes('evening') || lower.includes('रात') || lower.includes('शाम') || lower.includes('pm')) {
-      isPM = true;
-    }
-
-    const timeMatch = rawText.match(/(\d{1,2})(?::(\d{2}))?\s*(?:baje|am|pm|बजे)?/i);
-    if (timeMatch) {
-      hour = parseInt(timeMatch[1], 10);
-      if (timeMatch[2]) {
-        minute = parseInt(timeMatch[2], 10);
-      }
-      if (isPM && hour < 12) {
-        hour += 12;
-      }
-    }
-
-    const now = new Date();
-    const reminderDate = new Date();
-    reminderDate.setHours(hour, minute, 0, 0);
-
-    let isTomorrowPromptNeeded = false;
-    if (reminderDate <= now) {
-      isTomorrowPromptNeeded = true;
-    }
-
-    const originalTimeStr = `${hour % 12 || 12}:${minute < 10 ? '0' + minute : minute} ${hour >= 12 ? 'PM' : 'AM'}`;
-    const timeStr = `${hour % 12 || 12}:${minute < 10 ? '0' + minute : minute} ${hour >= 12 ? 'PM' : 'AM'}`;
-
-    return { timeStr, originalTimeStr, hour, minute, isTomorrowPromptNeeded };
-  }
-
   // --- Strict Alias Resolution for "Mumma / मम्मा" (Mother) vs "Mama / मामा" (Uncle) ---
 
   const contactMatcher = window.ApnaSaharaContactMatcher;
@@ -913,10 +1019,11 @@ document.addEventListener('DOMContentLoaded', () => {
     Object.entries(demoContacts || {}).forEach(([key, value]) => {
       if (!value || typeof value !== 'object') return;
       const phone = String(value.phone || '').replace(/\D/g, '');
-      if (phone.length < 8 || phone.length > 15) return;
       const name = String(value.name || key).trim();
-      const recordId = String(key);
-      records.set(recordId, { recordId, name, names: [name], phone });
+      if (!name) return;
+      const id = String(value.id || key);
+      const validPhone = phone.length >= 8 && phone.length <= 15 ? phone : '';
+      records.set(id, { id, recordId: id, name, names: [name, ...(Array.isArray(value.aliases) ? value.aliases : [])], phone: validPhone, internationalPhone: value.internationalPhone === true, isEmergency: value.isEmergency === true, isDemo: value.isDemo === true });
     });
     return Array.from(records.values());
   }
@@ -924,27 +1031,15 @@ document.addEventListener('DOMContentLoaded', () => {
   function resolveContact(recipientName, restrictedCandidates = allDemoContacts(), preferExact = false) {
     return contactMatcher.resolve(recipientName, restrictedCandidates, preferExact);
   }
-  function getStoredContacts() {
-    try {
-      const data = localStorage.getItem('apna_sahara_web_contacts');
-      return data ? JSON.parse(data) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-  function extractReminderTitle(rawText, normalizedText) {
-    const lower = normalizedText.toLowerCase();
-    if (lower.includes('dawai') || lower.includes('dawa') || lower.includes('medicine') || lower.includes('दवाई') || lower.includes('दवा') || lower.includes('गोली')) {
-      return 'रात की दवाई (Night Medicine)';
-    }
-    if (lower.includes('doctor') || lower.includes('appointment') || lower.includes('डॉक्टर') || lower.includes('अपॉइंटमेंट')) {
-      return 'Doctor Appointment';
-    }
-    return 'General Reminder';
-  }
-
   function saveContacts() {
-    localStorage.setItem('apna_sahara_web_contacts', JSON.stringify(demoContacts));
+    try {
+      contactDirectory.save(demoContacts);
+      return true;
+    } catch (error) {
+      console.error('Contact storage failed:', error);
+      setFeedback('Contacts could not be saved in this browser. Check available local storage.', true);
+      return false;
+    }
   }
 
   function renderContacts() {
@@ -954,7 +1049,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!contacts.length) {
       const empty = document.createElement('p');
       empty.className = 'card-desc';
-      empty.textContent = 'No contacts with phone numbers saved in this browser yet.';
+      empty.textContent = 'No contacts saved in this browser yet.';
       contactsList.appendChild(empty);
       return;
     }
@@ -962,86 +1057,412 @@ document.addEventListener('DOMContentLoaded', () => {
       const item = document.createElement('div');
       item.className = 'contact-item';
       const label = document.createElement('span');
-      label.textContent = `${contact.name} • ${contact.phone}`;
+      label.textContent = `${contact.name}${contact.isDemo ? ' • Demo contact' : ''}${contact.isEmergency ? ' • Emergency contact' : ''}${contact.phone ? ` • Configured number: ${contact.phone}` : ' • No number configured'}`;
       item.appendChild(label);
+      const actions = document.createElement('div');
+      actions.className = 'contact-actions';
+      for (const [action, text] of [['edit', 'Edit'], ['delete', 'Delete']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.contactAction = action;
+        button.dataset.contactId = contact.id;
+        button.className = 'btn-secondary-sm';
+        button.textContent = text;
+        actions.appendChild(button);
+      }
+      item.appendChild(actions);
       contactsList.appendChild(item);
     });
   }
 
   function getSavedReminders() {
-    try {
-      const data = localStorage.getItem('apna_sahara_web_reminders');
-      return data ? JSON.parse(data) : [
-        { id: 101, title: 'दवाई की याद (Medicine)', time: '08:00 AM' }
-      ];
-    } catch (e) {
-      return [{ id: 101, title: 'दवाई की याद (Medicine)', time: '08:00 AM' }];
-    }
+    return reminderStore.all();
   }
 
   function deleteReminder(id) {
-    let reminders = getSavedReminders();
-    reminders = reminders.filter(r => r.id !== id);
-    localStorage.setItem('apna_sahara_web_reminders', JSON.stringify(reminders));
+    reminderStore.remove(id);
     renderReminders();
   }
 
   function renderReminders() {
     const reminders = getSavedReminders();
-    remindersList.innerHTML = '';
+    const active = reminders.filter(item => item.status !== 'completed');
+    const completed = reminders.filter(item => item.status === 'completed');
+    renderReminderList(remindersList, active, true);
+    renderReminderList(completedRemindersList, completed, false);
+    renderAlarmSummary(active);
+  }
 
-    if (reminders.length === 0) {
-      remindersList.innerHTML = '<div class="empty-reminders">Abhi koi active reminder nahi hai.</div>';
+  function renderReminderList(container, reminders, allowEdit) {
+    container.replaceChildren();
+    if (!reminders.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-reminders';
+      empty.textContent = allowEdit ? 'No active reminders yet. Add one above or ask by voice.' : 'No completed reminders yet.';
+      container.appendChild(empty);
       return;
     }
-
+    reminders.sort((a, b) => (Date.parse(a.dueAt) || Infinity) - (Date.parse(b.dueAt) || Infinity));
     reminders.forEach(item => {
-      const div = document.createElement('div');
-      div.className = 'reminder-item';
-      div.innerHTML = `
-        <div>
-          <span class="reminder-title">💊 ${escapeHtml(item.title)}</span>
-          <br/>
-          <span class="reminder-time">⏰ ${escapeHtml(item.time)} <span style="font-size:11px; opacity:0.8;">[💾 Browser Local]</span></span>
-        </div>
-        <button class="btn-delete-reminder" data-id="${item.id}" title="Delete reminder">🗑️</button>
-      `;
-      remindersList.appendChild(div);
-    });
-
-    document.querySelectorAll('.btn-delete-reminder').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const id = parseInt(e.currentTarget.getAttribute('data-id'), 10);
-        if (id) deleteReminder(id);
-      });
+      const card = document.createElement('article');
+      card.className = 'reminder-item';
+      const details = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 'reminder-title';
+      title.textContent = `◷ ${item.title}`;
+      details.appendChild(title);
+      const time = document.createElement('div');
+      time.className = 'reminder-time';
+      time.textContent = item.needsScheduleReview
+        ? `Previous time-only reminder: ${item.time || 'time unavailable'}. Choose a date and time to schedule it.`
+        : `${new Date(item.dueAt).toLocaleString()}${item.status === 'completed' ? ` • Completed ${new Date(item.completedAt).toLocaleString()}` : ''}`;
+      details.appendChild(time);
+      card.appendChild(details);
+      const actions = document.createElement('div');
+      actions.className = 'reminder-actions';
+      if (allowEdit) {
+        if (item.dueAt && !item.needsScheduleReview) actions.appendChild(makeReminderButton('complete', item.id, 'Done'));
+        actions.appendChild(makeReminderButton('edit', item.id, 'Edit'));
+      }
+      actions.appendChild(makeReminderButton('delete', item.id, 'Delete'));
+      card.appendChild(actions);
+      container.appendChild(card);
     });
   }
 
-  function setupBrowserNotificationLoop() {
-    setInterval(() => {
-      const now = new Date();
-      const currentHours = now.getHours();
-      const currentMins = now.getMinutes();
-      const suffix = currentHours >= 12 ? 'PM' : 'AM';
-      const displayHours = currentHours % 12 || 12;
-      const formattedHour = displayHours < 10 ? `0${displayHours}` : `${displayHours}`;
-      const formattedMins = currentMins < 10 ? `0${currentMins}` : `${currentMins}`;
-      const timeNowStr = `${formattedHour}:${formattedMins} ${suffix}`;
+  function makeReminderButton(action, id, label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn-secondary-sm';
+    button.dataset.reminderAction = action;
+    button.dataset.reminderId = String(id);
+    button.textContent = label;
+    return button;
+  }
 
-      const reminders = getSavedReminders();
-      reminders.forEach(r => {
-        if (r.time === timeNowStr && !r.triggered) {
-          r.triggered = true;
-          if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification(`ApnaSahara Reminder: ${r.title}`, {
-              body: `Samay ho gaya hai: ${r.time}`
-            });
-          }
-          speakResponse(`ApnaSahara Reminder: ${r.title}. Samay ho gaya hai.`);
-          addChatMessage(`⏰ REMINDER ALARM: ${r.title} (${r.time})`, false);
+  function renderAlarmSummary(active) {
+    const next = active.filter(item => item.dueAt && !item.needsScheduleReview)
+      .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))[0];
+    const summary = document.getElementById('nextAlarmSummary');
+    const countdown = document.getElementById('nextAlarmCountdown');
+    if (!next) {
+      summary.textContent = active.length ? 'Some older reminders need a date/time review.' : 'No upcoming reminders';
+      countdown.textContent = '';
+      return;
+    }
+    summary.textContent = `${next.title} • ${new Date(next.dueAt).toLocaleString()} • Active`;
+    const remaining = Date.parse(next.dueAt) - Date.now();
+    if (remaining <= 0) countdown.textContent = 'Due now';
+    else {
+      const minutes = Math.floor(remaining / 60000);
+      const days = Math.floor(minutes / 1440);
+      const hours = Math.floor((minutes % 1440) / 60);
+      const remainder = minutes % 60;
+      countdown.textContent = `In ${days ? `${days}d ` : ''}${hours ? `${hours}h ` : ''}${remainder}m`;
+    }
+  }
+
+  function setupBrowserNotificationLoop() {
+    checkDueReminders();
+    setInterval(() => {
+      checkDueReminders();
+      renderAlarmSummary(getSavedReminders().filter(item => item.status !== 'completed'));
+    }, 5000);
+  }
+
+  function checkDueReminders() {
+    const result = reminderStore.completeDue(Date.now());
+    if (!result.count) return;
+    result.reminders.forEach(item => {
+      const message = `Reminder due: ${item.title}`;
+      alarmNotification.textContent = message;
+      alarmNotification.classList.remove('hidden');
+      addChatMessage(message, false);
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try { new Notification(`ApnaSahara reminder: ${item.title}`, { body: new Date(item.dueAt).toLocaleString() }); }
+        catch (error) { console.warn('Could not show browser notification:', error); }
+      }
+      if (soundEnabled) playReminderSound();
+    });
+    renderReminders();
+  }
+
+  function playReminderSound() {
+    const AudioContextType = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextType) return;
+    try {
+      const context = new AudioContextType();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.frequency.value = 740;
+      gain.gain.value = 0.08;
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.18);
+      oscillator.onended = () => context.close();
+    } catch (error) { console.warn('Reminder sound is unavailable:', error); }
+  }
+
+  function saveManualReminder() {
+    const title = document.getElementById('reminderTitleInput').value.trim();
+    const localValue = document.getElementById('reminderDateTimeInput').value;
+    const due = new Date(localValue);
+    if (!title || !localValue || Number.isNaN(due.getTime())) {
+      setFeedback('Enter both a reminder title and a valid date/time.', true);
+      return;
+    }
+    if (due.getTime() <= Date.now()) {
+      setFeedback('Choose a future date and time. Past reminders cannot be scheduled.', true);
+      return;
+    }
+    const id = document.getElementById('editingReminderId').value;
+    try {
+      if (id) {
+        const updated = reminderStore.update(id, { title, dueAt: due.toISOString(), status: 'active' });
+        if (!updated) {
+          setFeedback('The reminder could not be found. Refresh the list and try again.', true);
+          return;
         }
-      });
-    }, 25000);
+        setFeedback(`Updated reminder: ${title}.`);
+      } else {
+        const result = saveReminder(title, due.toISOString());
+        if (result.error) {
+          setFeedback('The reminder could not be saved in this browser. Check available local storage.', true);
+          return;
+        }
+        if (!result.created) {
+          setFeedback('That reminder is already saved for this exact time.', true);
+          return;
+        }
+        setFeedback(`Saved reminder: ${title}.`);
+      }
+      resetReminderForm();
+      renderReminders();
+    } catch (error) {
+      console.error('Reminder save failed:', error);
+      setFeedback('The reminder could not be saved. Browser storage may be unavailable.', true);
+    }
+  }
+
+  function saveReminder(title, dueAt) {
+    try {
+      const result = reminderStore.add({ title, dueAt });
+      renderReminders();
+      return result;
+    } catch (error) {
+      console.error('Reminder storage failed:', error);
+      return { created: false, error };
+    }
+  }
+
+  function resetReminderForm() {
+    manualReminderForm.reset();
+    document.getElementById('editingReminderId').value = '';
+    document.getElementById('saveReminderButton').textContent = 'Add reminder';
+    document.getElementById('cancelReminderEdit').classList.add('hidden');
+  }
+
+  function handleReminderButton(event) {
+    const button = event.target.closest('button[data-reminder-action]');
+    if (!button) return;
+    const item = getSavedReminders().find(reminder => String(reminder.id) === button.dataset.reminderId);
+    if (!item) return;
+    if (button.dataset.reminderAction === 'complete') {
+      reminderStore.update(item.id, { status: 'completed', completedAt: new Date().toISOString() });
+      renderReminders();
+      setFeedback(`Marked "${item.title}" complete.`);
+    } else if (button.dataset.reminderAction === 'delete') {
+      if (window.confirm(`Delete reminder "${item.title}"?`)) deleteReminder(item.id);
+    } else if (button.dataset.reminderAction === 'edit') {
+      document.getElementById('editingReminderId').value = String(item.id);
+      document.getElementById('reminderTitleInput').value = item.title;
+      if (item.dueAt) {
+        const localDate = new Date(Date.parse(item.dueAt) - new Date().getTimezoneOffset() * 60000);
+        document.getElementById('reminderDateTimeInput').value = localDate.toISOString().slice(0, 16);
+      } else {
+        document.getElementById('reminderDateTimeInput').value = '';
+      }
+      document.getElementById('saveReminderButton').textContent = 'Save changes';
+      document.getElementById('cancelReminderEdit').classList.remove('hidden');
+      document.getElementById('reminderTitleInput').focus();
+    }
+  }
+
+  function setFeedback(message, isError = false) {
+    reminderFeedback.textContent = message;
+    reminderFeedback.classList.toggle('error', isError);
+  }
+
+  function localDateTimeValue(date) {
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 16);
+  }
+
+  function updateReminderDateMinimum() {
+    document.getElementById('reminderDateTimeInput').min = localDateTimeValue(new Date(Date.now() + 60000));
+  }
+
+  function resetContactForm() {
+    addContactForm.reset();
+    document.getElementById('inputContactId').value = '';
+    document.getElementById('inputContactEmergency').checked = false;
+    document.getElementById('saveContactButton').textContent = '+ Save Contact';
+    document.getElementById('cancelContactEdit').classList.add('hidden');
+  }
+
+  function makeId() {
+    return window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  function toContactMatch(contact) {
+    return { id: contact.id, recordId: contact.id, name: contact.name, names: [contact.name, ...(contact.aliases || [])], phone: String(contact.phone || '').replace(/\D/g, ''), internationalPhone: contact.internationalPhone === true, isDemo: contact.isDemo === true };
+  }
+
+  function openQuickAction(intent) {
+    quickActionIntent = intent;
+    const contacts = allDemoContacts();
+    quickActionContact.replaceChildren();
+    contacts.forEach(contact => {
+      const option = document.createElement('option');
+      option.value = contact.id;
+      option.textContent = `${contact.name}${contact.isDemo ? ' • Demo' : ''}${contact.phone ? ` • ${contact.phone}` : ' • No number'}`;
+      quickActionContact.appendChild(option);
+    });
+    const isMessage = intent === 'WHATSAPP_MESSAGE';
+    document.getElementById('quickActionTitle').textContent = isMessage ? 'Prepare a WhatsApp message' : 'Choose someone to call';
+    quickMessageField.classList.toggle('hidden', !isMessage);
+    document.getElementById('quickActionMessage').required = isMessage;
+    quickActionMessage.value = '';
+    quickActionPanel.classList.remove('hidden');
+    quickActionPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (isMessage) quickActionMessage.focus(); else quickActionContact.focus();
+  }
+
+  function getStoredConversations() {
+    try {
+      const value = JSON.parse(localStorage.getItem('apna_sahara_web_conversations') || '[]');
+      return Array.isArray(value) ? value : [];
+    } catch (_) { return []; }
+  }
+
+  function renderConversations() {
+    const list = document.getElementById('conversationList');
+    list.replaceChildren();
+    const conversations = getStoredConversations();
+    if (!conversations.length) {
+      const empty = document.createElement('p');
+      empty.className = 'card-desc';
+      empty.textContent = 'Confirmed demo previews will appear here. Nothing is sent from this list.';
+      list.appendChild(empty);
+      return;
+    }
+    conversations.slice().reverse().forEach(item => {
+      const preview = document.createElement('article');
+      preview.className = 'conversation-preview';
+      const recipient = document.createElement('strong');
+      recipient.textContent = `To ${item.contactName}`;
+      const message = document.createElement('p');
+      message.textContent = item.message;
+      const status = document.createElement('small');
+      status.textContent = `Demo preview only • ${new Date(item.createdAt).toLocaleString()} • Not sent`;
+      preview.append(recipient, message, status);
+      list.appendChild(preview);
+    });
+  }
+
+  function showCallDemo(contact) {
+    const panel = document.getElementById('callDemoPanel');
+    const content = document.getElementById('callDemoContent');
+    content.replaceChildren();
+    document.getElementById('callDemoTitle').textContent = 'In-app demo call screen';
+    const message = document.createElement('p');
+    message.textContent = `${contact.name} is a demo contact with no configured phone number. No call was placed.`;
+    content.appendChild(message);
+    panel.classList.remove('hidden');
+    addChatMessage(`Opened the in-app demo call preview for ${contact.name}. No call was placed.`, false);
+    speakResponse('Demo call preview opened. No call was placed.');
+  }
+
+  function renderSosContacts() {
+    const list = document.getElementById('sosContactsList');
+    if (!list) return;
+    list.replaceChildren();
+    const configured = allDemoContacts().filter(contact => contact.isEmergency && contact.phone);
+    if (!configured.length) {
+      const note = document.createElement('p');
+      note.className = 'card-desc';
+      note.textContent = 'No emergency contact has a configured number. Add a number you trust in Contacts before using the call handoff.';
+      list.appendChild(note);
+      return;
+    }
+    configured.forEach(contact => {
+      const row = document.createElement('div');
+      row.className = 'contact-item';
+      const label = document.createElement('span');
+      label.textContent = `${contact.name} • ${contact.phone}`;
+      const call = document.createElement('a');
+      call.href = `tel:${contact.phone}`;
+      call.textContent = 'Open dialer';
+      row.append(label, call);
+      list.appendChild(row);
+    });
+  }
+
+  function showSosPanel() {
+    const panel = document.getElementById('sosPanel');
+    panel.classList.remove('hidden');
+    panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    addChatMessage('Emergency instructions shown. No SOS alert or location was sent.', false);
+    speakResponse('Emergency help instructions are shown. No alert or location was sent.');
+  }
+
+  function cancelReminderCommand() {
+    const active = getSavedReminders().filter(item => item.status !== 'completed');
+    if (!active.length) {
+      addChatMessage('There are no active reminders to cancel.', false);
+      speakResponse('There are no active reminders to cancel.');
+      return;
+    }
+    if (active.length === 1) {
+      proposeReminderCancellation(active[0]);
+      return;
+    }
+    pendingProposal = { intent: 'CANCEL_REMINDER', missingDetail: 'REMINDER_CANCELLATION', reminders: active };
+    const prompt = `Which reminder should I remove? ${active.map(item => item.title).join(', ')}. Say its title.`;
+    appState = 'awaiting_confirmation';
+    setMicState('awaiting-confirmation', prompt);
+    addChatMessage(prompt, false);
+    speakResponse(prompt, autoStartMicForConfirmation);
+  }
+
+  function handleReminderCancellationReply(text) {
+    const proposal = pendingProposal;
+    if (!proposal) return;
+    const query = contactMatcher.normalize(text);
+    const matches = proposal.reminders.filter(item => contactMatcher.normalize(item.title) === query);
+    if (matches.length !== 1) {
+      const prompt = matches.length ? 'More than one reminder has that title. Please edit or delete it from the list.' : `I could not identify one reminder. Say one of these titles: ${proposal.reminders.map(item => item.title).join(', ')}.`;
+      appState = 'awaiting_confirmation';
+      setMicState('awaiting-confirmation', prompt);
+      addChatMessage(prompt, false);
+      speakResponse(prompt, autoStartMicForConfirmation);
+      return;
+    }
+    pendingProposal = null;
+    proposeReminderCancellation(matches[0]);
+  }
+
+  function proposeReminderCancellation(item) {
+    const prompt = `Remove the reminder "${item.title}"? Say Yes or No.`;
+    pendingProposal = { intent: 'CANCEL_REMINDER', action: () => {
+      deleteReminder(item.id);
+      setFeedback(`Removed reminder: ${item.title}.`);
+      addChatMessage(`Removed reminder: ${item.title}.`, false);
+      speakResponse('Reminder removed.');
+    } };
+    showConfirmation(prompt);
+    speakResponse(prompt, autoStartMicForConfirmation);
   }
 
   function addChatMessage(text, isUser) {
@@ -1082,13 +1503,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       setTimeout(finish, 300);
     }
-  }
-
-  function triggerSosAlert() {
-    document.body.style.backgroundColor = '#FEF2F2';
-    setTimeout(() => {
-      document.body.style.backgroundColor = 'var(--bg-slate)';
-    }, 3000);
   }
 
   function escapeHtml(str) {
