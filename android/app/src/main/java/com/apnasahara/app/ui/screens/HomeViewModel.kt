@@ -505,7 +505,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val msgLang = prefs.language
-            chatRepository.insertMessage(ChatMessage(cleaned, true, System.currentTimeMillis(), msgLang))
+            chatRepository.insertMessage(
+                ChatMessage(
+                    text = cleaned,
+                    isUser = true,
+                    timestamp = System.currentTimeMillis(),
+                    language = msgLang
+                )
+            )
             val preferredLang = when (prefs.language.lowercase()) {
                 "en" -> Language.ENGLISH
                 "hi-en", "hinglish" -> Language.HINGLISH
